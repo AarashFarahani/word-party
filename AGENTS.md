@@ -1,5 +1,12 @@
 # Agent guide — Word Party
 
+## Model usage (Claude agents)
+Pick the cheapest model that can do the job well; delegate with subagents and set `model` explicitly.
+- **Haiku** — exploration only: finding files, searching for references/usages, reading code to answer "where is X?". Read-only; no edits.
+- **Sonnet** — all implementation: writing and editing code, fixing bugs, adding words, tests, Docker/config changes, refactors with a clear plan. This is the default for hands-on work.
+- **Opus** — design and architecture only: changing the design, data model, API shape or overall approach, and reviewing trade-offs. Opus produces the plan or decision; it does not implement it. Hand the plan to Sonnet.
+- Do not use Opus for easy or mechanical tasks, and do not use Sonnet/Opus for plain searching that Haiku can do.
+
 ## Product goal
 Build and maintain a friendly, local, pass-and-play party game where players help others guess meaningful words.
 
