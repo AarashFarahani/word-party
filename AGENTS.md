@@ -82,6 +82,7 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - `GET /api/health`: health check.
 - `GET /api/groups`: saved groups with `gamesPlayed`, `lastPlayedAt` and `activeGame` (`{ id, turnsPlayed, players }` or null).
 - `POST /api/groups` / `PUT /api/groups/:id` with `{ name, players, turnMinutes }`: create or update a group (2–12 unique names, max 24 chars each; name max 40; turn length must be one of the allowed options, else 7).
+- `GET /api/groups/:id`: one saved group (404 if missing).
 - `DELETE /api/groups/:id`: delete a group and its games.
 - `GET /api/groups/:id/leaderboard`: `{ games, players: [{ name, games, wins, points, guessed, skipped, best, rank }] }`.
 - `POST /api/groups/:id/games` with `{ players, turnMinutes }`: start a game (drops any other unfinished game of the group).
@@ -122,7 +123,9 @@ npm run build && npm start
 This is the way to get a working local app: Express serves the built UI and the API on 8080 and creates `data/word-party.db` (git-ignored; delete it to start with an empty database). The production Docker image does the same. `npm run dev` starts Vite alone on 5173: `vite.config.js` has no `/api` proxy, so the UI runs without an API.
 
 ## Database
-Tables (created on startup with `CREATE TABLE IF NOT EXISTS`, so add new columns with a migration rather than editing the schema in place):
+Tables are created on startup with `CREATE TABLE IF NOT EXISTS`. There is no migration system: editing the
+CREATE statement does not change an existing database, so a new column needs an `ALTER TABLE ... ADD COLUMN`
+in `server/db.js`, guarded by a `PRAGMA table_info` check.
 - `groups(id, name, players JSON, turn_minutes, created_at, updated_at)`
 - `games(id, group_id → groups ON DELETE CASCADE, status 'playing'|'finished', players JSON, turn_minutes, logs JSON, played JSON, started_at, updated_at, finished_at)`
 A game keeps its own copy of the line-up, so renaming a group's players later does not break old logs (log keys are indexes into the game's own `players`). To back up, copy `data/word-party.db` while the container is stopped (WAL mode also writes `-wal`/`-shm` files).
