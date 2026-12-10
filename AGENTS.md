@@ -1,14 +1,28 @@
 # Agent guide — Word Party
 
-## Model usage (Claude agents)
-Pick the cheapest model that can do the job well; delegate with subagents and set `model` explicitly.
-- **Haiku** — exploration only: finding files, searching for references/usages, reading code to answer "where is X?". Read-only; no edits.
-- **Sonnet** — all implementation: writing and editing code, fixing bugs, adding words, tests, Docker/config changes, refactors with a clear plan. This is the default for hands-on work.
-- **Opus** — design and architecture only: changing the design, data model, API shape or overall approach, and reviewing trade-offs. Opus produces the plan or decision; it does not implement it. Hand the plan to Sonnet.
-- Do not use Opus for easy or mechanical tasks, and do not use Sonnet/Opus for plain searching that Haiku can do.
-
 ## Product goal
 Build and maintain a friendly, local, pass-and-play party game where players help others guess meaningful words.
+
+## Models
+
+Pick the model by the kind of task, and pass it explicitly (`model: opus | sonnet | haiku`) when
+spawning a subagent.
+
+- **Opus: planning, design, architecture and complex tasks.** Plans, data-model / API / config-contract
+  changes, cross-cutting or security-sensitive decisions, reviews, hard debugging, ambiguous
+  requirements, and implementation work that is genuinely complex. Don't use it for routine work.
+- **Sonnet: implementation and every other task.** Code, tests, Docker/compose and config changes,
+  docs, bug fixes, refactors, running builds and checks. Sonnet is the default when a task is not clearly
+  Opus or Haiku work.
+- **Haiku: basic tasks.** Git commands (status, diff, log, add, commit, branch, push), running one
+  well-defined command and reporting its output, and simple read-only lookups ("where is X").
+  No design decisions and no code changes. For a commit, give it the exact message and files.
+
+## Before every commit
+
+Update the agent documents (AGENTS.md / CLAUDE.md)
+so they describe the code being committed, in the same commit. If nothing needs changing, say so.
+This rule does not authorise committing or pushing. That still needs the user's request.
 
 ## Stack
 - Frontend: React 18 + Vite
@@ -103,9 +117,9 @@ The app runs behind the Caddy reverse proxy in `../caddy` at `http://<host>:8800
 ## Development
 ```bash
 npm install
-npm run dev
+npm run build && npm start
 ```
-Run frontend and API together with `npm run dev:all` only if a local proxy is configured; the production Docker image builds the Vite app and serves it through Express. Locally, `npm run build && npm start` serves everything on 8080 and creates `data/word-party.db` (git-ignored; delete it to start with an empty database).
+This is the way to get a working local app: Express serves the built UI and the API on 8080 and creates `data/word-party.db` (git-ignored; delete it to start with an empty database). The production Docker image does the same. `npm run dev` starts Vite alone on 5173: `vite.config.js` has no `/api` proxy, so the UI runs without an API.
 
 ## Database
 Tables (created on startup with `CREATE TABLE IF NOT EXISTS`, so add new columns with a migration rather than editing the schema in place):
@@ -114,6 +128,8 @@ Tables (created on startup with `CREATE TABLE IF NOT EXISTS`, so add new columns
 A game keeps its own copy of the line-up, so renaming a group's players later does not break old logs (log keys are indexes into the game's own `players`). To back up, copy `data/word-party.db` while the container is stopped (WAL mode also writes `-wal`/`-shm` files).
 
 ## Quality checks
+- There are no tests or lint. Check changes with `npm run build`.
+- Never hard-code or commit credentials.
 - Validate player names: require at least two players and unique names (players find themselves by name).
 - No root-absolute URLs in client code (see "Running behind Caddy").
 - Never expose the answer in the guessers' prompt text; it is intentionally displayed for the active clue-giver.
