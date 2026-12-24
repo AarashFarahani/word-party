@@ -1,14 +1,14 @@
 # Agent guide — Game Night
 
 ## Product goal
-Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**; its first game is **Word Party**, where players help others guess meaningful words.
+Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, and **Blend In**, a hidden-spy game.
 
 ## Game menu
-- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game.
+- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game and `src/BlendIn.jsx` is Blend In. `src/shared.js` holds what both use (`formatTime`, `useWakeLock`).
 - To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
-- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party offers **← All games** on its setup screen only.
+- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party offers **← All games** on its setup screen only; Blend In on its setup and result screens.
 - Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
-- The sections below about rules, saved groups, the API, the word list and the database describe Word Party.
+- The sections below about rules, saved groups, the API, the word list and the database describe Word Party, unless they are under "Blend In".
 
 ## Models
 
@@ -46,6 +46,19 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - Database: SQLite through Node's built-in `node:sqlite` (Node 22.13+, no native npm dependency). Code in `server/db.js`; file at `DB_PATH` (default `data/word-party.db`, `/app/data/word-party.db` in Docker).
 - Deployment: Docker Compose; one application container listens on 8080 inside the container and is published on host port **8085** (8080 is already used by the Stock app on the same host). `./data` is mounted at `/app/data` so the database survives rebuilds and `docker compose down`.
 - No external service is required. The `npm start` script passes `--disable-warning=ExperimentalWarning` because `node:sqlite` is still flagged experimental.
+
+## Blend In
+An original game: keep its name, places and roles our own, and do not copy a published game's lists or art. It runs entirely in the browser, with no server, API or database use.
+- 3–12 players on one shared device. Everyone gets the same secret place with their own role, except one random spy whose card only says they are the spy. A random player asks first. No asking back the person who just asked you (a spoken rule; the app does not track questions).
+- Rounds are 8 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Accusing, checking a card and claiming to be the spy all pause it.
+- **Card privacy:** "Pass to <name>" comes first, and the card is in the page only while the button is held. Spy and non-spy cards must keep the same layout, size, colours and behaviour; add no spy-only cue.
+- **Accusing:** each player may accuse once per round. A unanimous vote reveals the accused (second tap to confirm). A non-spy conviction means the spy wins; a caught spy gets one guess at the place, which is not shown until the round ends.
+- The spy may reveal themselves and guess at any point before the round ends. Right guess: spy wins; wrong: group wins. This route alone offers "Pressed by mistake: cancel round". Never tell the table that a claimant is not the spy.
+- At time up there is one final accusation; no agreement means the spy wins.
+- All possible places are always listed on the round screen, so reading them gives nothing away.
+- Spy win: 2 points to the spy. Group win: 1 point to each non-spy. Cancelled rounds score nothing.
+- `localStorage` key `blend-in:v1` keeps player names, scores (by lower-cased name) and recently used place ids. The current round is never stored; a refresh loses it.
+- Places and roles are in `src/locations.js`: each needs at least 11 unique roles. Ids are stored in the recent list.
 
 ## Core rules
 - Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/WordParty.jsx`; the setup screen, "Who's up?" grid, results and copied results all adapt to the count, so raise it there only).

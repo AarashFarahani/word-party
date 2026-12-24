@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import WordParty from './WordParty.jsx';
+import BlendIn from './BlendIn.jsx';
 
 // Every game on the menu. To add one: write its component (it gets `onExit` to return here) and list it below.
 const GAMES = [
-  { id: 'word-party', name: 'Word Party', icon: '💬', detail: 'One secret word, one clue-giver, everyone else guesses.', players: '2–12 players', Component: WordParty }
+  { id: 'word-party', name: 'Word Party', icon: '💬', detail: 'One secret word, one clue-giver, everyone else guesses.', players: '2–12 players', Component: WordParty },
+  { id: 'blend-in', name: 'Blend In', icon: '🕵️', detail: 'Everyone knows the secret place except one spy. Find them out.', players: '3–12 players', Component: BlendIn }
 ];
 
 function App() {

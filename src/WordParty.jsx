@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { formatTime, useWakeLock } from './shared.js';
 
 const DIFFICULTIES = [
   { id: 'easy', name: 'Easy', points: 1, note: 'Everyday words' },
@@ -21,7 +22,6 @@ const pointsFor = id => DIFFICULTIES.find(d => d.id === id)?.points ?? 0;
 const summarize = log => log.reduce((s, e) => e.result === 'guessed'
   ? { ...s, guessed: s.guessed + 1, points: s.points + pointsFor(e.difficulty) }
   : { ...s, skipped: s.skipped + 1 }, { points: 0, guessed: 0, skipped: 0 });
-const formatTime = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 // A little data kept on this device only (nothing leaves the browser): turn length and words already played.
 const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; } };
@@ -175,16 +175,7 @@ export default function WordParty({ onExit }) {
     if (phase === 'playing' && seconds === 0) finishTurn();
   }, [seconds, phase]);
 
-  // Keep a tablet's screen awake while people are playing (ignored where unsupported).
-  useEffect(() => {
-    if (!(phase === 'ready' || phase === 'playing') || !('wakeLock' in navigator)) return;
-    let lock = null, cancelled = false;
-    const acquire = () => navigator.wakeLock.request('screen').then(l => { if (cancelled) l.release().catch(() => {}); else lock = l; }).catch(() => {});
-    const onVisible = () => { if (document.visibilityState === 'visible') acquire(); };
-    acquire();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; document.removeEventListener('visibilitychange', onVisible); if (lock) lock.release().catch(() => {}); };
-  }, [phase]);
+  useWakeLock(phase === 'ready' || phase === 'playing');
 
   // Bring the review panel into view when it opens on the "Who's up?" screen.
   useEffect(() => {
