@@ -12,8 +12,17 @@ Build and maintain a friendly, local collection of pass-and-play party games. Th
 
 ## Models
 
-Pick the model by the kind of task, and pass it explicitly (`model: opus | sonnet | haiku`) when
-spawning a subagent.
+**The kind of task decides the model, whatever model the session is running on.** These rules are
+mandatory and are a standing request to use subagents:
+
+- If the session is already on the model a task needs, do the task directly.
+- Otherwise, hand it to a subagent and pass the model explicitly (`model: opus | sonnet | haiku`).
+  This applies in both directions: a session on Opus delegates implementation and git commands, and a
+  session on Sonnet or Haiku delegates planning, design and complex work to Opus.
+- "Too small to delegate" is not an exception. Reading files you need for your own task is part of
+  that task and needs no separate subagent.
+- Give the subagent the context it needs: the goal, the files and what done looks like. A subagent
+  that is already on the right model does the work itself.
 
 - **Opus: planning, design, architecture and complex tasks.** Plans, data-model / API / config-contract
   changes, cross-cutting or security-sensitive decisions, reviews, hard debugging, ambiguous
