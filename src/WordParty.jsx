@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, formatTime, unlockAudio, useWakeLock } from './shared.js';
+import { api, formatTime, nextName, safeFetch, unlockAudio, useLeaveWarning, useWakeLock } from './shared.js';
 import { TimeUp } from './ui.jsx';
 
 const DIFFICULTIES = [
-  { id: 'easy', name: 'Easy', points: 1, note: 'Everyday words' },
+  { id: 'easy', name: 'Easy', points: 1, note: 'Easy words' },
   { id: 'medium', name: 'Medium', points: 2, note: 'A little trickier' },
   { id: 'hard', name: 'Hard', points: 5, note: 'Challenge words' }
 ];
@@ -12,9 +12,9 @@ const DEFAULT_MINUTES = 7;
 const STORAGE_KEY = 'word-party:v1';
 const MAX_PLAYERS = 12;
 const MODES = [
-  { id: 'explain', name: 'Explain', icon: '💬', detail: 'Describe it without saying the word.' },
-  { id: 'act', name: 'Act it out', icon: '🎭', detail: 'Use gestures. No speaking.' },
-  { id: 'sound', name: 'Make sounds', icon: '🔊', detail: 'Make noises, no words. You only get words that have a sound, like animals and vehicles.' }
+  { id: 'explain', name: 'Explain', icon: '💬', detail: 'Talk. Don’t say the word.' },
+  { id: 'act', name: 'Act it out', icon: '🎭', detail: 'Move. Don’t talk.' },
+  { id: 'sound', name: 'Make sounds', icon: '🔊', detail: 'Make sounds. Don’t talk.' }
 ];
 const MEDALS = ['🥇', '🥈', '🥉'];
 
@@ -33,12 +33,12 @@ function AllTimeBoard({ board, groupName }) {
   if (!board || !board.games) return null;
   const top = board.players[0];
   return <div className="alltime">
-    <div className="section-heading"><h2>All-time leaderboard{groupName ? ` · ${groupName}` : ''}</h2><span>{board.games} game{board.games > 1 ? 's' : ''}</span></div>
-    <div className="alltime-table" role="table" aria-label="All-time leaderboard">
+    <div className="section-heading"><h2>All games{groupName ? ` · ${groupName}` : ''}</h2><span>{board.games} game{board.games > 1 ? 's' : ''}</span></div>
+    <div className="alltime-table" role="table" aria-label="Scores from all games">
       <div className="alltime-row head" role="row"><span>#</span><span>Player</span><span>Wins</span><span>Points</span><span>Best</span></div>
       {board.players.map(p => <div className={`alltime-row ${top && p.rank === 1 && p.wins > 0 ? 'first' : ''}`} role="row" key={p.name}>
         <span>{p.rank <= 3 && p.wins + p.points > 0 ? MEDALS[p.rank - 1] : p.rank}</span>
-        <span className="alltime-name"><b>{p.name}</b><small>{p.games} game{p.games > 1 ? 's' : ''} · {p.guessed} guessed</small></span>
+        <span className="alltime-name"><b>{p.name}</b><small>{p.games} game{p.games > 1 ? 's' : ''} · {p.guessed} correct</small></span>
         <span>{p.wins}</span><span>{p.points}</span><span>{p.best}</span>
       </div>)}
     </div>
@@ -57,12 +57,12 @@ function DifficultyPicker({ value, onChange, compact }) {
 function ReviewCard({ name, log, onSet, onClose }) {
   const s = summarize(log);
   return <div className="review-card">
-    <div className="review-head"><div><b>{name}'s words</b><small>{s.guessed} guessed · {s.skipped} skipped · {s.points} pts</small></div>{onClose && <button className="text-button" onClick={onClose}>Done</button>}</div>
-    <p className="review-hint">Tap Guessed or Skipped to correct a word. Scores update straight away.</p>
+    <div className="review-head"><div><b>{name}'s words</b><small>{s.guessed} correct · {s.skipped} skipped · {s.points} pts</small></div>{onClose && <button className="text-button" onClick={onClose}>Done</button>}</div>
+    <p className="review-hint">Tap to change.</p>
     {log.length ? <ul className="review-list">{log.map((e, k) => <li key={k} className="review-row">
-      <div className="review-word"><b>{e.word}</b><small>{e.category} · {e.difficulty} · {pointsFor(e.difficulty)} pt{pointsFor(e.difficulty) > 1 ? 's' : ''}{e.timeUp ? ' · on screen when time ran out' : ''}</small></div>
+      <div className="review-word"><b>{e.word}</b><small>{e.category} · {e.difficulty} · {pointsFor(e.difficulty)} pt{pointsFor(e.difficulty) > 1 ? 's' : ''}{e.timeUp ? ' · time ran out' : ''}</small></div>
       <div className="review-toggle" role="group" aria-label={`Result for ${e.word}`}>
-        <button type="button" aria-pressed={e.result === 'guessed'} className={e.result === 'guessed' ? 'on guessed' : ''} onClick={() => onSet(k, 'guessed')}>✓ Guessed</button>
+        <button type="button" aria-pressed={e.result === 'guessed'} className={e.result === 'guessed' ? 'on guessed' : ''} onClick={() => onSet(k, 'guessed')}>✓ Correct</button>
         <button type="button" aria-pressed={e.result === 'skipped'} className={e.result === 'skipped' ? 'on skipped' : ''} onClick={() => onSet(k, 'skipped')}>Skipped</button>
       </div>
     </li>)}</ul> : <p className="review-empty">No words were shown this turn.</p>}
@@ -89,6 +89,8 @@ export default function WordParty({ onExit }) {
   const [timeUp, setTimeUp] = useState(null);       // alarm overlay: { name, points }
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);   // guards against starting a game twice
+  const startingRef = useRef(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [copied, setCopied] = useState(false);
   const [groups, setGroups] = useState([]);           // saved groups from the server
@@ -120,7 +122,7 @@ export default function WordParty({ onExit }) {
       pendingSave.current = null;
       api(`games/${gameId}`, { method: 'PUT', body })
         .then(() => { setSaveError(''); if (status === 'finished' && groupId) return api(`groups/${groupId}/leaderboard`).then(setBoard); })
-        .catch(() => setSaveError('Could not save to the server. The game still works, but this result may not be kept.'));
+        .catch(() => setSaveError('Can’t save the scores. You can still play.'));
     }, 400);
     return () => clearTimeout(t);
   }, [gameId, groupId, logs, played, phase]);
@@ -169,6 +171,9 @@ export default function WordParty({ onExit }) {
 
   useWakeLock(phase === 'ready' || phase === 'playing');
 
+  useLeaveWarning(phase === 'playing');
+  useEffect(() => { window.scrollTo(0, 0); }, [phase]);
+
   // Bring the review panel into view when it opens on the "Who's up?" screen.
   useEffect(() => {
     if (phase === 'ready' && reviewFor !== null) document.getElementById('review-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -176,7 +181,7 @@ export default function WordParty({ onExit }) {
 
   function statsFor(i) { return summarize(logs[i] || []); }
   function updatePlayer(i, value) { setPlayers(p => p.map((name, idx) => idx === i ? value : name)); }
-  function addPlayer() { if (players.length < MAX_PLAYERS) setPlayers(p => [...p, `Player ${p.length + 1}`]); }
+  function addPlayer() { if (players.length < MAX_PLAYERS) setPlayers(p => [...p, nextName(p)]); }
   function removePlayer(i) { if (players.length > 2) setPlayers(p => p.filter((_, idx) => idx !== i)); }
 
   function saveSeen() { saveStore({ seen: usedRef.current }); setSeenCount(usedRef.current.length); }
@@ -194,17 +199,17 @@ export default function WordParty({ onExit }) {
     try {
       const inPool = u => (cat === 'all' || u.category === cat) && u.difficulty === diff;
       // POST, because the list of already-played ids can be far too long for a URL.
-      const request = () => fetch('api/word', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const request = () => safeFetch('api/word', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category: cat, difficulty: diff, mode: soundMode ? 'sound' : '', exclude: usedRef.current.filter(inPool).map(u => u.id) }) });
       let response = await request();
-      let data = await response.json();
+      let data = await response.json().catch(() => ({}));
       if (response.status === 404 && data.exhausted) {
         // This pool is used up: forget only the words from this pool and reshuffle it.
         // Words already shown in this game stay excluded, so a small pool never repeats within one game.
         const pool = new Set(data.poolIds || []);
         usedRef.current = usedRef.current.filter(u => !pool.has(u.id) || gameWords.current.has(u.id));
         response = await request();
-        data = await response.json();
+        data = await response.json().catch(() => ({}));
       }
       if (token !== turnToken.current) return;
       if (!response.ok) throw new Error(data.error || 'Could not get a word');
@@ -241,8 +246,8 @@ export default function WordParty({ onExit }) {
   }
   function newGroup() { setGroupId(null); setGroupName(''); setPlayers(['Player 1', 'Player 2']); setMessage(''); }
   async function deleteGroup(g) {
-    if (!window.confirm(`Delete the group "${g.name}" and its leaderboard? This cannot be undone.`)) return;
-    try { await api(`groups/${g.id}`, { method: 'DELETE' }); } catch (e) { setMessage(e.message); }
+    if (!window.confirm(`Delete "${g.name}" and its scores? You can’t undo this.`)) return;
+    try { await api(`groups/${g.id}`, { method: 'DELETE' }); } catch (e) { setMessage(e.message); return; }
     if (groupId === g.id) newGroup();
     refreshGroups();
   }
@@ -250,9 +255,16 @@ export default function WordParty({ onExit }) {
   // Creates the server record for a new game of the current group (falls back to an unsaved game if the server is unreachable).
   async function createGame(gid, list) {
     setGameId(null); setBoard(null);
-    if (!gid) return;
+    if (!gid) { setSaveError('Can’t save the scores. You can still play.'); return; }
     try { const game = await api(`groups/${gid}/games`, { method: 'POST', body: { players: list, turnMinutes } }); setGameId(game.id); setSaveError(''); }
-    catch { setSaveError('Could not save this game to the server. You can still play.'); }
+    catch { setSaveError('Can’t save the scores. You can still play.'); }
+  }
+
+  // Runs one start or continue at a time.
+  async function once(action) {
+    if (startingRef.current) return;
+    startingRef.current = true; setStarting(true);
+    try { await action(); } finally { startingRef.current = false; setStarting(false); }
   }
 
   async function startGame() {
@@ -261,6 +273,7 @@ export default function WordParty({ onExit }) {
     if (new Set(clean.map(p => p.toLowerCase())).size !== clean.length) {
       setMessage('Give each player a different name so everyone can find theirs.'); return;
     }
+    if (groups.find(g => g.id === groupId)?.activeGame && !window.confirm('Start a new game? The old game will be deleted.')) return;
     let gid = groupId;
     try {
       const body = { name: groupName.trim(), players: clean, turnMinutes };
@@ -283,7 +296,7 @@ export default function WordParty({ onExit }) {
       const remaining = game.players.map((_, i) => i).filter(i => !(game.played || []).includes(i));
       setActiveIndex(remaining.length === 1 ? remaining[0] : null);
       setPhase(remaining.length ? 'ready' : 'results');
-    } catch (e) { setMessage(`Could not resume: ${e.message}`); refreshGroups(); }
+    } catch (e) { setMessage(e.message); refreshGroups(); }
   }
 
   async function startTurn() {
@@ -343,15 +356,15 @@ export default function WordParty({ onExit }) {
   function playAgain() { flushSave(); resetRound(); setPhase('ready'); createGame(groupId, players); }
   function newGame() { flushSave(); resetRound(); setGameId(null); setBoard(null); setPhase('setup'); }
   function quitGame() {
-    if (!window.confirm('Quit this game and go back to player setup? Scores for this game will be lost.')) return;
+    if (!window.confirm('Stop this game? You will lose the scores.')) return;
     pendingSave.current = null;
     if (gameId) api(`games/${gameId}`, { method: 'DELETE' }).catch(() => {});
     newGame();
   }
 
   async function copyResults() {
-    const text = ['Word Party results 🏆', ...ranked.map(r =>
-      `${topPoints > 0 && r.rank <= 3 ? MEDALS[r.rank - 1] : `${r.rank}.`} ${r.name} — ${r.points} pts (${r.guessed} guessed, ${r.skipped} skipped)`)].join('\n');
+    const text = ['Word Party scores 🏆', ...ranked.map(r =>
+      `${topPoints > 0 && r.rank <= 3 ? MEDALS[r.rank - 1] : `${r.rank}.`} ${r.name} — ${r.points} pts (${r.guessed} correct, ${r.skipped} skipped)`)].join('\n');
     try { await navigator.clipboard.writeText(text); }
     catch {
       const ta = document.createElement('textarea');
@@ -365,9 +378,9 @@ export default function WordParty({ onExit }) {
   return <>
     {phase === 'setup' && <section className="panel setup">
       <button type="button" className="back-link" onClick={onExit}>← All games</button>
-      <div className="eyebrow">WORD PARTY</div><h1>Let the words<br/><span>bring you together.</span></h1>
+      <h1>Word <span>Party</span></h1>
       {groups.length > 0 && <>
-        <div className="section-heading"><h2>Saved groups</h2><span>Tap a group to play again</span></div>
+        <div className="section-heading"><h2>Saved groups</h2></div>
         <div className="group-list">{groups.map(g => <div className={`group-card ${groupId === g.id ? 'selected' : ''}`} key={g.id}>
           <button type="button" className="group-main" aria-pressed={groupId === g.id} onClick={() => loadGroup(g)}>
             <b>{g.name}</b>
@@ -375,50 +388,50 @@ export default function WordParty({ onExit }) {
             <small className="group-names">{g.players.join(', ')}</small>
           </button>
           <div className="group-actions">
-            {g.activeGame && <button type="button" className="group-resume" onClick={() => resumeGame(g)}>Resume game · {g.activeGame.turnsPlayed}/{g.activeGame.players} turns</button>}
+            {g.activeGame && <button type="button" className="group-resume" disabled={starting} onClick={() => once(() => resumeGame(g))}>Continue · {g.activeGame.turnsPlayed}/{g.activeGame.players}</button>}
             <button type="button" className="group-delete" onClick={() => deleteGroup(g)} aria-label={`Delete group ${g.name}`}>Delete</button>
           </div>
         </div>)}</div>
       </>}
-      <div className="section-heading"><h2>{groupId ? 'Group name' : 'Name your group'}</h2>{groupId ? <button className="text-button" onClick={newGroup}>＋ Start a new group instead</button> : <span>Saved so you can play again</span>}</div>
+      <div className="section-heading"><h2>Group name</h2>{groupId && <button className="text-button" onClick={newGroup}>＋ New group</button>}</div>
       <div className="player-input group-name"><input aria-label="Group name" value={groupName} maxLength="40" onChange={e => setGroupName(e.target.value)} placeholder="e.g. Friday game night"/></div>
       <div className="section-heading"><h2>Who's playing?</h2><span>{players.length}/{MAX_PLAYERS} players</span></div>
-      <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onChange={e => updatePlayer(i, e.target.value)} placeholder={`Player ${i + 1}`}/>{players.length > 2 && <button className="remove" onClick={() => removePlayer(i)} aria-label="Remove player">×</button>}</div>)}</div>
-      <button className="add-player" onClick={addPlayer} disabled={players.length >= MAX_PLAYERS}>＋ Add another player</button>
-      <div className="section-heading"><h2>How long is each turn?</h2><span>Same for every player</span></div>
+      <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onFocus={e => e.target.select()} onChange={e => updatePlayer(i, e.target.value)} placeholder={`Player ${i + 1}`}/>{players.length > 2 && <button className="remove" onClick={() => removePlayer(i)} aria-label={`Remove ${p}`}>×</button>}</div>)}</div>
+      <button className="add-player" onClick={addPlayer} disabled={players.length >= MAX_PLAYERS}>＋ Add player</button>
+      <div className="section-heading"><h2>Time for each turn</h2></div>
       <div className="time-grid" role="group" aria-label="Turn length in minutes">{TURN_OPTIONS.map(m => <button key={m} type="button" aria-pressed={turnMinutes === m} className={`difficulty time-option ${turnMinutes === m ? 'selected' : ''}`} onClick={() => chooseMinutes(m)}><b>{m}</b><strong>min</strong></button>)}</div>
-      {message && <p className="error">{message}</p>}
-      <button className="primary start" onClick={startGame}>Start the game <span>→</span></button>
-      {seenCount > 0 && <p className="fine-print"><button className="text-button" onClick={forgetPlayedWords}>Forget {seenCount} played words</button></p>}
+      {message && <p className="error" role="alert">{message}</p>}
+      <button className="primary start" disabled={starting} onClick={() => once(startGame)}>{starting ? 'Starting…' : 'Start'} <span>→</span></button>
+      {seenCount > 0 && <p className="fine-print"><button className="text-button" onClick={forgetPlayedWords}>Use old words again</button></p>}
     </section>}
 
     {phase === 'ready' && <section className="panel ready">
       {lastTurn && <div className="turn-recap-wrap">
-        <div className="turn-recap"><span className="recap-emoji">🎉</span><div><b>Nice work, {lastTurn.name}!</b><small>{lt.points} pts · {lt.guessed} guessed · {lt.skipped} skipped</small></div><button className="recap-review" onClick={() => setReviewFor(reviewFor === lastTurn.index ? null : lastTurn.index)}>{reviewFor === lastTurn.index ? 'Hide words' : 'Review words'}</button></div>
+        <div className="turn-recap"><span className="recap-emoji">🎉</span><div><b>Well done, {lastTurn.name}!</b><small>{lt.points} pts · {lt.guessed} correct · {lt.skipped} skipped</small></div><button className="recap-review" onClick={() => setReviewFor(reviewFor === lastTurn.index ? null : lastTurn.index)}>{reviewFor === lastTurn.index ? 'Hide words' : 'Check words'}</button></div>
       </div>}
       <div className="eyebrow">TURN {played.length + 1} OF {players.length}</div>
-      <h1 className="ready-title">Who's up?</h1>
+      <h1 className="ready-title">Who plays now?</h1>
       <div className="player-picks">{players.map((name, i) => {
         const done = played.includes(i);
         return <div className="player-slot" key={i}><button type="button" disabled={done} aria-pressed={activeIndex === i} className={`player-pick ${activeIndex === i ? 'selected' : ''} ${done ? 'done' : ''}`} onClick={() => { setActiveIndex(i); setMessage(''); }}>
           <span className="avatar">{name.charAt(0).toUpperCase()}</span>
-          <div><b>{name}</b><small>{done ? `✓ Played · ${statsFor(i).points} pts` : activeIndex === i ? 'That’s you!' : 'Waiting to play'}</small></div>
+          <div><b>{name}</b><small>{done ? `✓ Played · ${statsFor(i).points} pts` : ''}</small></div>
         </button>
-        {done && <button type="button" className="slot-review" aria-expanded={reviewFor === i} onClick={() => setReviewFor(reviewFor === i ? null : i)}>{reviewFor === i ? 'Hide words' : 'Review words'}</button>}
+        {done && <button type="button" className="slot-review" aria-expanded={reviewFor === i} onClick={() => setReviewFor(reviewFor === i ? null : i)}>{reviewFor === i ? 'Hide words' : 'Check words'}</button>}
         </div>;
       })}</div>
       {reviewFor !== null && played.includes(reviewFor) && <div className="ready-review" id="review-panel"><ReviewCard name={players[reviewFor]} log={logs[reviewFor] || []} onSet={(k, r) => setResult(reviewFor, k, r)} onClose={() => setReviewFor(null)} /></div>}
 
-      <div className="section-heading"><h2>{activePlayer ? `${activePlayer}, set up your turn` : 'Set up your turn'}</h2></div>
       <div className="two-col">
         <div><div className="section-heading tight"><h2>Category</h2></div><select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}><option value="all">All categories</option>{modeCategories.map(c => <option key={c.id} value={c.id}>{c.name} ({c.count})</option>)}</select></div>
-        <div><div className="section-heading tight"><h2>Difficulty</h2></div><DifficultyPicker value={difficulty} onChange={setDifficulty} /></div>
+        <div><div className="section-heading tight"><h2>Level</h2></div><DifficultyPicker value={difficulty} onChange={setDifficulty} /></div>
       </div>
-      <div className="section-heading"><h2>How will you give clues?</h2></div>
-      <div className="mode-grid">{MODES.map(m => <button key={m.id} type="button" onClick={() => chooseMode(m.id)} className={`mode-card ${mode === m.id ? 'selected' : ''}`}><span>{m.icon}</span><b>{m.name}</b><small>{m.detail}</small></button>)}</div>
-      {message && <p className="error">{message}</p>}
+      <div className="section-heading"><h2>How to play</h2></div>
+      <div className="mode-grid">{MODES.map(m => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)} className={`mode-card ${mode === m.id ? 'selected' : ''}`}><span>{m.icon}</span><b>{m.name}</b><small>{m.detail}</small></button>)}</div>
+      {message && <p className="error" role="alert">{message}</p>}
+      {!('wakeLock' in navigator) && <p className="setup-hint">Keep the screen on. Turn off auto-lock.</p>}
       <button className="primary start" onClick={startTurn} disabled={activeIndex === null}>{activePlayer ? `Start ${activePlayer}'s turn` : 'Tap your name to start'} <span>→</span></button>
-      {saveError && <p className="error">{saveError}</p>}
+      {saveError && <p className="error" role="alert">{saveError}</p>}
       <button className="text-button centered" onClick={quitGame}>Quit game</button>
     </section>}
 
@@ -428,67 +441,65 @@ export default function WordParty({ onExit }) {
       <div className="progress"><div style={{ width: `${(seconds / turnSeconds) * 100}%` }}/></div>
 
       {pickingCategory ? <div className="picker">
-        <div className="picker-head"><button className="back-link" onClick={() => setPickingCategory(false)}>← Back to my word</button><span className="timer-note">⏱ Timer keeps running</span></div>
+        <div className="picker-head"><button className="back-link" onClick={() => setPickingCategory(false)}>← Back to my word</button><span className="timer-note">⏱ Time is still running</span></div>
         <h2>Change category</h2>
-        <p>Your next word will come from the category you pick. Your current word stays hidden while you choose.</p>
         <div className="chip-grid">{[{ id: 'all', name: 'All categories' }, ...modeCategories].map(c => <button key={c.id} type="button" aria-pressed={category === c.id} className={`chip ${category === c.id ? 'selected' : ''}`} onClick={() => setCategory(c.id)}>{c.name}{c.count ? <small>{c.count}</small> : null}</button>)}</div>
         <div className="game-actions">
           <button className="secondary" onClick={() => setPickingCategory(false)}>Keep my word <span>↩</span></button>
           <button className="primary" onClick={drawFromPicker} disabled={busy}>New word now <span>{categoryLabel}</span></button>
         </div>
       </div> : <div className="game-body"><div className="game-main">
-        <div className="word-card"><div className="word-top"><span>YOUR SECRET WORD</span>{word && <span className={`difficulty-tag ${word.difficulty}`}>{word.difficulty} · {pointsFor(word.difficulty)} point{pointsFor(word.difficulty) > 1 ? 's' : ''}</span>}</div>
+        <div className="word-card"><div className="word-top"><span>YOUR WORD</span>{word && <span className={`difficulty-tag ${word.difficulty}`}>{word.difficulty} · {pointsFor(word.difficulty)} point{pointsFor(word.difficulty) > 1 ? 's' : ''}</span>}</div>
           {word ? <><div className="secret-word">{word.word}</div><div className="word-category">{word.category}</div></> : <div className="secret-word waiting">{busy ? 'Choosing a word…' : 'No word available'}</div>}
           <div className="mode-hint">{selectedMode.icon} <b>{selectedMode.name}:</b> {selectedMode.detail}</div>
         </div>
-        <div className="howto"><span className="howto-icon">👀</span><p><b>Only the clue-giver looks.</b></p></div>
+        <div className="howto"><span className="howto-icon">👀</span><p><b>Don’t show the others.</b></p></div>
         </div><div className="game-side">
         <div className="turn-stats">
-          <div><b>{current.guessed}</b><span>Guessed</span></div>
+          <div><b>{current.guessed}</b><span>Correct</span></div>
           <div><b>{current.skipped}</b><span>Skipped</span></div>
           <div className="points-stat"><b>{current.points}</b><span>Points</span>{pop && <i className="score-pop" key={pop.key}>+{pop.pts}</i>}</div>
         </div>
         <div className="next-word">
-          <div className="next-head"><span>NEXT WORD DIFFICULTY</span><button className="text-button" onClick={() => setPickingCategory(true)}>{categoryLabel} · Change category</button></div>
+          <div className="next-head"><span>NEXT WORD LEVEL</span><button className="text-button" onClick={() => setPickingCategory(true)}>{categoryLabel} · Change category</button></div>
           <DifficultyPicker compact value={difficulty} onChange={setDifficulty} />
         </div>
-        {message && <p className="error">{message}</p>}
+        {message && <p className="error" role="alert">{message}</p>}
         {word || busy
-          ? <div className="game-actions"><button className="secondary" onClick={skipWord} disabled={!word || busy}>Skip word <span>↷</span></button><button className="primary" onClick={guessedIt} disabled={!word || busy}>They guessed it! <span>+{pointsFor(word?.difficulty)} pts</span></button></div>
+          ? <div className="game-actions"><button className="secondary" onClick={skipWord} disabled={!word || busy}>Skip <span>↷</span></button><button className="primary" onClick={guessedIt} disabled={!word || busy}>Correct <span>+{pointsFor(word?.difficulty)} pts</span></button></div>
           : <div className="game-actions single"><button className="primary" onClick={() => drawWord()}>Get a new word <span>↻</span></button></div>}
-        <div className="game-footer"><span/><button className="text-button" onClick={requestEndTurn}>{confirmEnd ? 'Tap again to end turn' : 'End turn early'}</button></div>
+        <div className="game-footer"><span/><button className="text-button" onClick={requestEndTurn}>{confirmEnd ? 'Tap again to end' : 'End turn'}</button></div>
       </div></div>}
     </section>}
 
     {phase === 'results' && <section className="panel results">
-      <div className="eyebrow">THAT'S A WRAP</div>
       <div className="trophy">{topPoints > 0 ? '🏆' : '🎲'}</div>
       {topPoints > 0 ? <>
-        <h1>{winners.length === 1 ? 'We have a winner!' : 'It’s a tie!'}</h1>
+        <h1>{winners.length === 1 ? 'Winner!' : 'Same score!'}</h1>
         <p className="winner-names">{winners.map(w => w.name).join(' & ')}</p>
         <p className="winner-sub">{winners.length === 1 ? 'wins' : 'share the win'} with {topPoints} point{topPoints > 1 ? 's' : ''}</p>
       </> : <>
         <h1>No points this time</h1>
-        <p className="winner-sub">Nobody scored. Time for a rematch?</p>
       </>}
       <div className="summary-stats">
         <div className="stat-chip"><b>{players.length}</b><span>Players</span></div>
-        <div className="stat-chip"><b>{totals.guessed}</b><span>Words guessed</span></div>
+        <div className="stat-chip"><b>{totals.guessed}</b><span>Correct</span></div>
         <div className="stat-chip"><b>{totals.skipped}</b><span>Skipped</span></div>
       </div>
       <div className="leaderboard">{ranked.map(r => <div className={`leader-row ${topPoints > 0 && r.rank === 1 ? 'first' : ''}`} key={r.i}>
         <span className="rank">{topPoints > 0 && r.rank <= 3 ? MEDALS[r.rank - 1] : r.rank}</span>
-        <div className="leader-info"><b>{r.name}</b><small>{r.guessed} guessed · {r.skipped} skipped</small><div className="bar"><i style={{ width: `${topPoints ? (r.points / topPoints) * 100 : 0}%` }}/></div></div>
+        <div className="leader-info"><b>{r.name}</b><small>{r.guessed} correct · {r.skipped} skipped</small><div className="bar"><i style={{ width: `${topPoints ? (r.points / topPoints) * 100 : 0}%` }}/></div></div>
         <strong>{r.points} <small>pts</small></strong>
-        <button className="row-review" aria-expanded={reviewFor === r.i} onClick={() => setReviewFor(reviewFor === r.i ? null : r.i)}>{reviewFor === r.i ? 'Hide' : 'Review'}</button>
+        <button className="row-review" aria-expanded={reviewFor === r.i} onClick={() => setReviewFor(reviewFor === r.i ? null : r.i)}>{reviewFor === r.i ? 'Hide' : 'Check'}</button>
         {reviewFor === r.i && <div className="leader-review"><ReviewCard name={r.name} log={logs[r.i] || []} onSet={(k, res) => setResult(r.i, k, res)} onClose={() => setReviewFor(null)} /></div>}
       </div>)}</div>
       <AllTimeBoard board={board} groupName={groupName} />
-      {saveError && <p className="error">{saveError}</p>}
+      {saveError && <p className="error" role="alert">{saveError}</p>}
       <div className="result-actions">
-        <button className="primary" onClick={playAgain}>Play again with the same players <span>↻</span></button>
+        <button className="primary" onClick={playAgain}>Play again <span>↻</span></button>
         <button className="secondary" onClick={copyResults}>{copied ? '✓ Copied to clipboard' : 'Copy results'}</button>
-        <button className="text-button centered" onClick={newGame}>Change players or start fresh</button>
+        <button className="text-button centered" onClick={newGame}>Change players</button>
+        <button className="text-button centered" onClick={() => { flushSave(); onExit(); }}>← All games</button>
       </div>
     </section>}
     {timeUp && <TimeUp detail={`${timeUp.name}: ${timeUp.points} pts`} onDone={() => setTimeUp(null)} />}

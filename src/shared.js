@@ -2,10 +2,36 @@ import { useEffect, useRef } from 'react';
 
 export const formatTime = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// fetch with a time limit and a readable message, so a dropped Wi-Fi never leaves a button stuck.
+export async function safeFetch(url, options = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try { return await fetch(url, { ...options, signal: abort.signal }); }
+  catch { throw new Error('Can’t connect. Try again.'); }
+  finally { clearTimeout(timer); }
+}
+
+// The lowest "Player N" not already in use.
+export function nextName(names) {
+  let n = 1;
+  while (names.some(name => name.trim().toLowerCase() === `player ${n}`)) n += 1;
+  return `Player ${n}`;
+}
+
+// Ask before the page is closed or refreshed while `active`.
+export function useLeaveWarning(active) {
+  useEffect(() => {
+    if (!active) return;
+    const warn = e => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [active]);
+}
+
 // Paths are relative on purpose (no leading slash) so the app works behind the Caddy prefix.
 export async function api(path, { method = 'GET', body, key } = {}) {
   const headers = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(key ? { 'X-Key': key } : {}) };
-  const res = await fetch(`api/${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  const res = await safeFetch(`api/${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });

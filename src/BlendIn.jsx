@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import WORDS from '../server/blend-words.json';
-import { api, formatTime, unlockAudio, usePoll, useWakeLock } from './shared.js';
+import { api, formatTime, nextName, unlockAudio, useLeaveWarning, usePoll, useWakeLock } from './shared.js';
 import { HoldCard, TimeUp } from './ui.jsx';
 
 const ROUND_MS = 8 * 60 * 1000;
@@ -97,12 +97,14 @@ export default function BlendIn({ onExit }) {
   const [hostCard, setHostCard] = useState(null);
   const [address, setAddress] = useState(() => loadStore().address || '');
   const [hostName, setHostName] = useState('');
+  const [offline, setOffline] = useState(false);
   const deadlineRef = useRef(0);
   const remainingRef = useRef(ROUND_MS);
   const scoredRef = useRef(false);
 
   const qr = mode === 'qr';
   useWakeLock(phase !== 'setup' && phase !== 'result');
+  useLeaveWarning(!qr && phase !== 'setup' && phase !== 'result');   // a pass-the-device round is lost on refresh
   useEffect(() => { window.scrollTo(0, 0); }, [phase, dealIndex, peekFor]);
 
   function outOfTime() {
@@ -134,9 +136,10 @@ export default function BlendIn({ onExit }) {
   usePoll(async () => {
     try {
       const view = await api(`rooms/${room.code}`, { key: room.hostKey });
-      setMembers(view.players);
+      setMembers(view.players); setOffline(false);
     } catch (e) {
       if (e.status === 404 || e.status === 401) { forgetRoom(); setMessage('The room closed.'); setPhase('setup'); }
+      else setOffline(true);
     }
   }, 2000, !!room && (phase === 'lobby' || phase === 'result'));
 
@@ -183,6 +186,8 @@ export default function BlendIn({ onExit }) {
   }
 
   const openRoom = () => attempt(async () => {
+    const old = read(HOST_KEY);   // close the previous room so its phones don't wait forever
+    if (old.code) await api(`rooms/${old.code}`, { method: 'DELETE', key: old.hostKey }).catch(() => {});
     const created = await api('rooms', { method: 'POST' });
     resetRoundState(); setRoom(created); setMembers([]); setPhase('lobby');
   });
@@ -201,7 +206,7 @@ export default function BlendIn({ onExit }) {
     try { view = await api(`rooms/${saved.code}`, { key: saved.hostKey }); }
     catch (e) { if (e.status === 404 || e.status === 401) write(HOST_KEY, null); throw e; }
     resetRoundState();
-    setRoom({ code: saved.code, hostKey: saved.hostKey, playerKey: saved.playerKey });
+    setRoom({ code: saved.code, hostKey: saved.hostKey, playerKey: saved.playerKey, playerId: saved.playerId });
     setMembers(view.players);
     if (view.status !== 'playing') { setPhase('lobby'); return; }
     setRound({ ...view.round, no: view.roundNo });
@@ -220,13 +225,24 @@ export default function BlendIn({ onExit }) {
 
   const addHost = () => attempt(async () => {
     const me = await api(`rooms/${room.code}/players`, { method: 'POST', body: { name: hostName } });
-    setRoom(r => ({ ...r, playerKey: me.key }));
+    setRoom(r => ({ ...r, playerKey: me.key, playerId: me.id }));
     setMembers(m => [...m, { id: me.id, name: me.name }]);
   });
-  const removeMember = id => attempt(async () => {
-    await api(`rooms/${room.code}/players/${id}`, { method: 'DELETE', key: room.hostKey });
-    setMembers(m => m.filter(p => p.id !== id));
-  });
+  const removeMember = member => {
+    if (!window.confirm(`Remove ${member.name}?`)) return;
+    attempt(async () => {
+      await api(`rooms/${room.code}/players/${member.id}`, { method: 'DELETE', key: room.hostKey });
+      setMembers(m => m.filter(p => p.id !== member.id));
+      if (member.id === room.playerId) setRoom(r => ({ ...r, playerKey: undefined, playerId: undefined }));
+    });
+  };
+  const showHostCard = () => attempt(async () => setHostCard((await api(`rooms/${room.code}`, { key: room.playerKey })).card));
+  function voteBack() {
+    setConfirming(false);
+    if (suspect !== null) setSuspect(null);
+    else if (accuser !== null) setAccuser(null);
+    else resume();
+  }
 
   function pauseTo(next) {
     remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
@@ -293,7 +309,7 @@ export default function BlendIn({ onExit }) {
     pauseTo('peek');
     if (!qr) return;
     setHostCard(null);
-    attempt(async () => setHostCard((await api(`rooms/${room.code}`, { key: room.playerKey })).card));
+    showHostCard();
   }
 
   function resetScores() {
@@ -301,11 +317,12 @@ export default function BlendIn({ onExit }) {
     saveStore({ scores: {} }); setScores({});
   }
 
-  const error = message && <p className="error">{message}</p>;
+  const error = message && <p className="error" role="alert">{message}</p>;
+  const screenHint = !('wakeLock' in navigator) && <p className="intro bi-hint">Keep the screen on. Turn off auto-lock.</p>;
   const spyName = round?.players[round.spy];
   const endButton = <button type="button" className="text-button centered" onClick={cancelRound}>End round</button>;
   const paused = <div className="eyebrow">PAUSED · {formatTime(seconds)}</div>;
-  const claimButton = from => <button type="button" className="secondary" onClick={() => { setReturnTo(from); if (from === 'round') pauseTo('claim'); else { setConfirming(false); setPhase('claim'); } }}>I’m the spy <span>🕵️</span></button>;
+  const claimButton = from => <button type="button" className="secondary" onClick={() => { setReturnTo(from); if (from === 'round') pauseTo('claim'); else { setConfirming(false); setPhase('claim'); } }}>I’m the spy <span aria-hidden="true">🕵️</span></button>;
 
   function screen() {
     if (phase === 'setup') {
@@ -314,15 +331,17 @@ export default function BlendIn({ onExit }) {
         <button type="button" className="back-link" onClick={onExit}>← All games</button>
         <h1>Blend <span>In</span></h1>
         <div className="bi-modes" role="group" aria-label="How to deal">
-          {[['pass', '📱', 'Pass the device'], ['qr', '🔳', 'Scan QR code']].map(([id, icon, label]) => <button key={id} type="button" aria-pressed={mode === id} className={`mode-card ${mode === id ? 'selected' : ''}`} onClick={() => chooseMode(id)}><span>{icon}</span><b>{label}</b></button>)}
+          {[['pass', '📱', 'Share this device'], ['qr', '🔳', 'Scan QR code']].map(([id, icon, label]) => <button key={id} type="button" aria-pressed={mode === id} className={`mode-card ${mode === id ? 'selected' : ''}`} onClick={() => chooseMode(id)}><span>{icon}</span><b>{label}</b></button>)}
         </div>
         {qr ? <>
           {error}
-          <button type="button" className="primary start" disabled={busy} onClick={openRoom}>Make QR code <span>→</span></button>
-          {read(HOST_KEY).code && <button type="button" className="text-button centered" onClick={resumeRoom}>Resume room {read(HOST_KEY).code}</button>}
+          {read(HOST_KEY).code ? <div className="result-actions">
+            <button type="button" className="primary" disabled={busy} onClick={resumeRoom}>Go back to room {read(HOST_KEY).code} <span>→</span></button>
+            <button type="button" className="secondary" disabled={busy} onClick={openRoom}>New QR code</button>
+          </div> : <button type="button" className="primary start" disabled={busy} onClick={openRoom}>Make QR code <span>→</span></button>}
         </> : <>
-          <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onChange={e => setPlayers(list => list.map((n, k) => k === i ? e.target.value : n))} placeholder={`Player ${i + 1}`}/>{players.length > MIN_PLAYERS && <button type="button" className="remove" onClick={() => setPlayers(list => list.filter((_, k) => k !== i))} aria-label="Remove player">×</button>}</div>)}</div>
-          <button type="button" className="add-player" onClick={() => setPlayers(list => [...list, `Player ${list.length + 1}`])} disabled={players.length >= MAX_PLAYERS}>＋ Add player</button>
+          <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onFocus={e => e.target.select()} onChange={e => setPlayers(list => list.map((n, k) => k === i ? e.target.value : n))} placeholder={`Player ${i + 1}`}/>{players.length > MIN_PLAYERS && <button type="button" className="remove" onClick={() => setPlayers(list => list.filter((_, k) => k !== i))} aria-label={`Remove ${p}`}>×</button>}</div>)}</div>
+          <button type="button" className="add-player" onClick={() => setPlayers(list => [...list, nextName(list)])} disabled={players.length >= MAX_PLAYERS}>＋ Add player</button>
           {error}
           <button type="button" className="primary start" onClick={startPass}>Start <span>→</span></button>
           {scored.length > 0 && <p className="fine-print">{scored.map(p => `${p} ${scores[scoreKey(p)]}`).join(' · ')} · <button type="button" className="text-button" onClick={resetScores}>Reset scores</button></p>}
@@ -336,11 +355,12 @@ export default function BlendIn({ onExit }) {
       const joined = !!room.playerKey;
       return <section className="panel ready bi-center">
         <div className="eyebrow">ROOM {room.code}</div>
-        <h1 className="ready-title">Scan to join</h1>
-        {local && <div className="player-input group-name"><input aria-label="This computer's Wi-Fi address" placeholder="This computer's Wi-Fi address, e.g. 192.168.1.20" value={address} onChange={e => { setAddress(e.target.value); saveStore({ address: e.target.value }); }} /></div>}
+        <h1 className="ready-title">{url ? 'Scan to join' : 'Type the address to get the QR code'}</h1>
+        {local && <label className="bi-address">This computer’s Wi-Fi address<span className="player-input group-name"><input placeholder="192.168.1.20" inputMode="decimal" value={address} onChange={e => { setAddress(e.target.value); saveStore({ address: e.target.value }); }} /></span></label>}
+        {offline && <p className="error" role="alert">Connecting again…</p>}
         {url && <><QrCode url={url} /><p className="bi-link">{url}</p></>}
         <div className="section-heading"><h2>Players</h2><span>{members.length}/{MAX_PLAYERS}</span></div>
-        <ul className="bi-members">{members.map(p => <li key={p.id}>{p.name}<button type="button" aria-label={`Remove ${p.name}`} onClick={() => removeMember(p.id)}>×</button></li>)}</ul>
+        <ul className="bi-members">{members.map(p => <li key={p.id}>{p.name}<button type="button" aria-label={`Remove ${p.name}`} onClick={() => removeMember(p)}>×</button></li>)}</ul>
         {!joined && <form className="bi-host" onSubmit={e => { e.preventDefault(); addHost(); }}>
           <div className="player-input"><input aria-label="Your name" placeholder="Your name" maxLength="24" value={hostName} onChange={e => setHostName(e.target.value)} /></div>
           <button type="submit" className="secondary" disabled={!hostName.trim() || busy}>I’m playing too</button>
@@ -361,7 +381,9 @@ export default function BlendIn({ onExit }) {
     if (phase === 'ready') return <section className="panel ready bi-center">
       <span className="category-chip">{round.category}</span>
       <h1 className="ready-title bi-name">{round.players[round.starter]} asks first</h1>
-      {qr && <p className="intro">Check your phone.</p>}
+      {qr && <p className="intro bi-hint">Check your phone.</p>}
+      {screenHint}
+      {qr && room?.playerKey && (hostCard ? <HoldCard text={hostCard} /> : <button type="button" className="secondary bi-hold" disabled={busy} onClick={showHostCard}>My card</button>)}
       <button type="button" className="primary start" onClick={resume}>Start <span>→</span></button>
       {error}{endButton}
     </section>;
@@ -376,7 +398,7 @@ export default function BlendIn({ onExit }) {
         {claimButton('round')}
         {(!qr || room?.playerKey) && <button type="button" className="secondary" onClick={openCard}>My card <span>👀</span></button>}
       </div>
-      {endButton}
+      {error}{endButton}
     </section>;
 
     if (phase === 'peek') return <section className="panel ready bi-center">
@@ -406,12 +428,12 @@ export default function BlendIn({ onExit }) {
       </> : <>
         <h1 className="ready-title bi-name">Is it {round.players[suspect]}?</h1>
         <div className="result-actions">
-          <button type="button" className="primary" disabled={busy} onClick={convict}>{confirming ? 'Tap again to reveal' : 'Everyone agrees'} <span>✓</span></button>
+          <button type="button" className="primary" disabled={busy} onClick={convict}>{confirming ? 'Tap again to show' : 'Yes, all agree'} <span>✓</span></button>
           <button type="button" className="secondary" onClick={() => { setAccusedBy(a => [...a, accuser]); resume(); }}>No <span>↩</span></button>
         </div>
         {error}
       </>}
-      <button type="button" className="text-button centered" onClick={resume}>Back</button>
+      <button type="button" className="text-button centered" onClick={voteBack}>Back</button>
     </section>;
 
     if (phase === 'timeup') return <section className="panel ready bi-timeup">
@@ -419,8 +441,8 @@ export default function BlendIn({ onExit }) {
       <h1 className="ready-title">Who is the spy?</h1>
       <PlayerGrid players={round.players} selected={suspect} onPick={i => { setSuspect(i); setConfirming(false); }} />
       <div className="result-actions">
-        <button type="button" className="primary" disabled={suspect === null || busy} onClick={convict}>{suspect === null ? 'Pick a player' : confirming ? 'Tap again to reveal' : `Everyone agrees: ${round.players[suspect]}`} <span>✓</span></button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => finishRound('spy')}>No agreement <span>✕</span></button>
+        <button type="button" className="primary" disabled={suspect === null || busy} onClick={convict}>{suspect === null ? 'Pick a player' : confirming ? 'Tap again to show' : `Yes, all agree: ${round.players[suspect]}`} <span>✓</span></button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => finishRound('spy')}>We don’t agree <span>✕</span></button>
         {claimButton('timeup')}
       </div>
       {error}
@@ -428,9 +450,9 @@ export default function BlendIn({ onExit }) {
 
     if (phase === 'claim') return <section className="panel ready bi-center">
       {returnTo === 'round' && paused}
-      <h1 className="ready-title">Only the spy should continue</h1>
+      <h1 className="ready-title">Are you the spy?</h1>
       <div className="result-actions">
-        <button type="button" className="primary" disabled={busy} onClick={claim}>{confirming ? 'Tap again to reveal the spy' : 'Continue'} <span>→</span></button>
+        <button type="button" className="primary" disabled={busy} onClick={claim}>{confirming ? 'Tap again to show' : 'Yes, I’m the spy'} <span>→</span></button>
         <button type="button" className="secondary" onClick={() => { setConfirming(false); if (returnTo === 'round') resume(); else setPhase(returnTo); }}>Back <span>↩</span></button>
       </div>
       {error}
@@ -438,14 +460,15 @@ export default function BlendIn({ onExit }) {
 
     if (phase === 'caught') return <section className="panel ready bi-center">
       <h1 className="ready-title bi-name">{spyName} is the spy!</h1>
-      <p className="intro">Say your guess.</p>
+      <p className="intro bi-hint">Say the word you think it is.</p>
       <button type="button" className="primary start" onClick={() => setPhase('guess')}>Show word <span>→</span></button>
-      {route === 'early' && <button type="button" className="text-button centered" onClick={cancelRound}>Pressed by mistake: cancel round</button>}
+      {route === 'early' && <button type="button" className="text-button centered" onClick={cancelRound}>Mistake? End round</button>}
+      {error}
     </section>;
 
     if (phase === 'guess') return <section className="panel ready bi-center">
       <p className="bi-reveal">{round.word}</p>
-      <h1 className="ready-title">Did {spyName} get it?</h1>
+      <h1 className="ready-title">Was {spyName} right?</h1>
       <div className="result-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => finishRound('spy')}>Right <span>✓</span></button>
         <button type="button" className="secondary" disabled={busy} onClick={() => finishRound('group')}>Wrong <span>✕</span></button>
@@ -459,6 +482,7 @@ export default function BlendIn({ onExit }) {
       <h1>{result.winner === 'spy' ? 'Spy wins!' : 'Group wins!'}</h1>
       <p className="bi-reveal">{result.word}</p>
       <p>Spy: <b>{round.players[result.spy]}</b></p>
+      <div className="section-heading"><h2>Total points</h2></div>
       <div className="leaderboard">{ranked.map(r => <div className="leader-row" key={r.i}>
         <div className="leader-info"><b>{r.name}</b></div>
         <strong>{r.score} <small>pts</small></strong>

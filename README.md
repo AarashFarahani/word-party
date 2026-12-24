@@ -17,24 +17,24 @@ Choose **Word Party** on the game menu. **← All games** on its setup screen ta
 
 - Add at least two players, up to 12 (each with a different name).
 - Choose how long each turn lasts: 2, 3, 5, 7, 10 or 15 minutes (default 7). This is set once, before the game, and is the same for everyone.
-- When it's your turn, tap **your name** on the "Who's up?" screen, then choose a category (or All categories), a difficulty, and a clue style. Players can go in any order.
+- When it's your turn, tap **your name** on the "Who plays now?" screen, then choose a category (or All categories), a difficulty, and a clue style. Players can go in any order.
 - Each player gets one timed turn. The active player sees the secret word and helps everyone else guess it.
-- Choose **They guessed it!** to award the points for that word's difficulty (Easy 1, Medium 2, Hard 5), or **Skip** to draw another word without points.
+- Choose **Correct** to award the points for that word's difficulty (Easy 1, Medium 2, Hard 5), or **Skip** to draw another word without points.
 - You can change the difficulty before every next word, and **Change category** lets you switch category at any time. The timer keeps running while you do.
 - The game ends after every player has taken a turn. The results screen shows the winner (ties are shown), each player's guessed/skipped/points, and lets you play again with the same players or copy the results.
-- As soon as a player finishes, tap **Review words** to see which words they guessed or skipped. Every finished player keeps a **Review words** button on the "Who's up?" screen, so you can go back to anyone's words before the next turn starts, and the results screen has a **Review** button for every player too. Switch any word between **Guessed** and **Skipped** to fix a mistake; points and the winner update immediately. A word still showing when time ran out is counted as skipped, and you can change it here.
+- As soon as a player finishes, tap **Check words** to see which words they guessed or skipped. Every finished player keeps a **Check words** button on the "Who plays now?" screen, so you can go back to anyone's words before the next turn starts, and the results screen has a **Check** button for every player too. Switch any word between **Correct** and **Skipped** to fix a mistake; points and the winner update immediately. A word still showing when time ran out is counted as skipped, and you can change it here.
 - Clue styles: Explain (describe without saying the word), Act (gesture), and Sound (make noises). With **Make sounds** you only get words that have a recognisable sound (animals, vehicles, instruments, noisy actions…), and the category list shows how many sound words each category has.
 
-- Give your group a name and it is saved. Next time, tap it under **Saved groups** to play again with the same players. If the tab is closed mid-game, tap **Resume game** on that group to carry on from the last finished turn.
+- Give your group a name and it is saved. Next time, tap it under **Saved groups** to play again with the same players. If the tab is closed mid-game, tap **Continue** on that group to carry on from the last finished turn.
 - The results screen also shows the group's **all-time leaderboard** (wins, total points and best game across every game the group has played).
 
-The app runs entirely locally. Saved groups, games and leaderboards are stored in a SQLite database in `./data/word-party.db` (mounted into the container, so it survives rebuilds). A turn that is in progress when the page is refreshed is not saved and is simply replayed. The browser does remember your chosen turn length and which words have been played, so words don't come back in later games until a category/difficulty pool is used up. Use **Forget played words** on the setup screen to start fresh.
+The app runs entirely locally. Saved groups, games and leaderboards are stored in a SQLite database in `./data/word-party.db` (mounted into the container, so it survives rebuilds). A turn that is in progress when the page is refreshed is not saved and is simply replayed. The browser does remember your chosen turn length and which words have been played, so words don't come back in later games until a category/difficulty pool is used up. Use **Use old words again** on the setup screen to start fresh.
 
 ## How to play Blend In
 3–12 players, 8-minute rounds. Everyone gets the same secret word, except one who gets **Spy**.
 
 Choose how to deal:
-- **Pass the device:** add names, then pass the screen around. Hold the button to see your card.
+- **Share this device:** add names, then pass the screen around. Hold the button to see your card.
 - **Scan QR code:** players scan the code, type their name and see their card on their own phone. Phones must be on the same Wi-Fi. If the game is open on `localhost`, type the computer's Wi-Fi address first.
 
 Then ask each other questions. Tap **Vote** to accuse someone, or **I'm the spy** to guess the word. The spy wins by not being caught or by guessing right (2 points); otherwise everyone else gets 1 point. When time runs out, an alarm sounds and there is one last vote.

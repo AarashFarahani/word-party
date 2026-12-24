@@ -6,8 +6,8 @@ const wordData = require('./blend-words.json');
 
 const ALL = Object.entries(wordData).flatMap(([category, list]) => list.map(word => ({ word, category })));
 const unique = new Set(ALL.map(w => w.word.toLowerCase()));
-if (unique.size !== ALL.length || unique.has('spy') || ALL.length < 1000) {
-  throw new Error('blend-words.json needs at least 1000 unique words, none of them "Spy"');
+if (unique.size !== ALL.length || unique.has('spy') || ALL.length < 300) {
+  throw new Error('blend-words.json needs at least 300 unique words, none of them "Spy"');
 }
 
 const MIN_PLAYERS = 3, MAX_PLAYERS = 12, MAX_ROOMS = 100, TTL_MS = 3 * 60 * 60 * 1000;
@@ -122,7 +122,8 @@ router.post('/:code/finish', hostOnly, currentRound, (req, res) => {
 router.delete('/:code/players/:id', auth, (req, res) => {
   const id = Number(req.params.id);
   if (!req.isHost && req.player.id !== id) return res.status(403).json({ error: 'Not allowed' });
-  if (req.room.status === 'playing') return res.status(409).json({ error: 'Wait for the round to end' });
+  // A player may leave mid-round (the round keeps its own copy of the line-up); the host must wait.
+  if (req.isHost && req.room.status === 'playing') return res.status(409).json({ error: 'Wait for the round to end' });
   req.room.players = req.room.players.filter(p => p.id !== id);
   res.status(204).end();
 });

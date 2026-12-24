@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource/dm-sans/400.css';
+import '@fontsource/dm-sans/500.css';
+import '@fontsource/dm-sans/600.css';
+import '@fontsource/dm-sans/700.css';
+import '@fontsource/dm-sans/800.css';
+import '@fontsource/space-grotesk/500.css';
+import '@fontsource/space-grotesk/600.css';
+import '@fontsource/space-grotesk/700.css';
 import './style.css';
 import WordParty from './WordParty.jsx';
 import BlendIn from './BlendIn.jsx';
@@ -7,8 +15,8 @@ import JoinRoom from './JoinRoom.jsx';
 
 // Every game on the menu. To add one: write its component (it gets `onExit` to return here) and list it below.
 const GAMES = [
-  { id: 'word-party', name: 'Word Party', icon: '💬', detail: 'Give clues, guess words.', players: '2–12 players', Component: WordParty },
-  { id: 'blend-in', name: 'Blend In', icon: '🕵️', detail: 'Find the hidden spy.', players: '3–12 players', Component: BlendIn }
+  { id: 'word-party', name: 'Word Party', icon: '💬', detail: 'Guess the word.', players: '2–12 players', Component: WordParty },
+  { id: 'blend-in', name: 'Blend In', icon: '🕵️', detail: 'Find the spy.', players: '3–12 players', Component: BlendIn }
 ];
 
 function App() {
@@ -18,20 +26,17 @@ function App() {
   useEffect(() => { window.scrollTo(0, 0); }, [gameId]);
 
   return <main className="shell">
-    <header className="topbar"><div className="brand-mark">G</div><div><div className="brand">GAME NIGHT</div><div className="tagline">Gather round. Pick a game. Have fun.</div></div><span className="top-pill">PASS & PLAY</span></header>
+    <header className="topbar"><div className="brand-mark">G</div><div className="brand">GAME NIGHT</div></header>
 
     {joinCode ? <JoinRoom code={joinCode} onLeave={() => { window.history.replaceState(null, '', window.location.pathname); setJoinCode(null); }} />
     : game ? <game.Component onExit={() => setGameId(null)} /> : <section className="panel menu">
-      <div className="eyebrow">THE GAME MENU</div>
-      <h1>What shall we play?</h1>
+      <h1>Pick a game</h1>
       <div className="game-list">{GAMES.map(g => <button key={g.id} type="button" className="game-card" onClick={() => setGameId(g.id)}>
         <span className="game-icon" aria-hidden="true">{g.icon}</span>
         <span className="game-info"><b>{g.name}</b><small>{g.detail}</small><em>{g.players}</em></span>
         <span className="game-go" aria-hidden="true">→</span>
       </button>)}</div>
     </section>}
-
-    <footer>GAME NIGHT <span>·</span> GOOD GAMES. GREAT COMPANY.</footer>
   </main>;
 }
 

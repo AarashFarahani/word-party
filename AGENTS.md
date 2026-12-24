@@ -50,12 +50,12 @@ This rule does not authorise committing or pushing. That still needs the user's 
 ## Blend In
 An original hidden-spy game: keep its name and word list our own, and do not copy a published game's lists or art. Keep screen text short and plain.
 - 3–12 players. Everyone's card shows the same secret word, except one random spy whose card says only `Spy`. No roles. A random player asks first; no asking back the person who just asked you (a spoken rule).
-- Words are in `server/blend-words.json` (`{ "Category": [words] }`, 1,000+, imported by both client and server). Each must be widely known and unique, at most 22 characters, never "Spy". The category shows on the shared screen, never on the card. Used words are not repeated until all are used.
-- **Two ways to deal**, chosen on the setup screen: **Pass the device** (all in the browser) and **Scan QR code** (each phone shows its own card).
+- Words are in `server/blend-words.json` (`{ "Category": [words] }`, about 500, at least 300, imported by both client and server). Each must be an easy, everyday word, unique, at most 22 characters, never "Spy". The category shows on the shared screen, never on the card. Used words are not repeated until all are used.
+- **Two ways to deal**, chosen on the setup screen: **Share this device** (all in the browser) and **Scan QR code** (each phone shows its own card).
 - **Card privacy:** the word is in the page only while the button is held (`HoldCard` in `src/ui.jsx`). `Spy` and other words must look and behave the same; add no spy-only cue. Pass mode shows "Pass to <name>" first.
 - Rounds are 8 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it.
 - **Vote:** each player may call one per round. If everyone else agrees (second tap), a non-spy means the spy wins; a caught spy guesses.
-- The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Pressed by mistake: cancel round", until Show word. Never tell the table that a claimant is not the spy.
+- The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Mistake? End round", until Show word. Never tell the table that a claimant is not the spy.
 - At time up there is one last vote; no agreement means the spy wins.
 - Spy win: 2 points to the spy. Group win: 1 point to each other player. Cancelled rounds score nothing.
 - `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address), `blend-in:host` (QR room code, keys, clock, used votes, so a refresh can resume), `blend-in:join` (a phone's room code, key and name). A pass-the-device round is never stored.
@@ -64,41 +64,46 @@ An original hidden-spy game: keep its name and word list our own, and do not cop
 - `server/rooms.js`, in memory only (no database; a restart closes rooms), expiring after 3 idle hours, max 100. No login: anyone on the network with the code can join. Keys are sent in the `X-Key` header, never in a URL.
 - `POST api/rooms` → `{ code, hostKey }`. `POST api/rooms/:code/players { name }` → `{ id, key, name }` (409 name taken or full).
 - `GET api/rooms/:code`: the caller's own view. A player gets only their card; the host gets no spy or word until reveal or finish.
-- Host only: `POST .../round { exclude }`, `.../reveal { roundNo }`, `.../finish { roundNo, winner }` (`winner: null` cancels). `DELETE .../players/:id` (host or that player, not mid-round), `DELETE api/rooms/:code`.
+- Host only: `POST .../round { exclude }`, `.../reveal { roundNo }`, `.../finish { roundNo, winner }` (`winner: null` cancels). `DELETE .../players/:id` (that player at any time; the host not mid-round), `DELETE api/rooms/:code`.
 - The join link is `?join=CODE` on the page's own address; `main.jsx` then shows `src/JoinRoom.jsx`. On `localhost` the host is asked for the computer's Wi-Fi address. Screens poll every 2 seconds. The QR is drawn with `qrcode-generator`.
 
 ## Timer and alarm
-Both games show a large countdown (amber at 30s, red at 10s) and, when time runs out, the full-screen `TimeUp` overlay with a Web Audio beep until **Stop** (auto-silent after 30s). Call `unlockAudio()` inside the tap that starts a clock, before any `await`, or iOS stays silent. "End turn early" has no alarm.
+Both games show a large countdown (amber at 30s, red at 10s) and, when time runs out, the full-screen `TimeUp` overlay with a Web Audio beep until **Stop** (auto-silent after 30s). Call `unlockAudio()` inside the tap that starts a clock, before any `await`, or iOS stays silent. "End turn" has no alarm.
 
 ## Core rules
-- Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/WordParty.jsx`; the setup screen, "Who's up?" grid, results and copied results all adapt to the count, so raise it there only).
+- Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/WordParty.jsx`; the setup screen, "Who plays now?" grid, results and copied results all adapt to the count, so raise it there only).
 - Turn length is chosen on the setup screen, before the game starts: 2, 3, 5, 7, 10 or 15 minutes (default 7). It applies to every player and cannot change mid-game.
 - Each player receives one turn of that length. Players choose their own name from those who haven't played yet; turn order is not fixed.
 - The active clue-giver sees the current word; the rest of the group guesses.
 - Supported clue styles: Explain (do not say the target word or its obvious spelling), Act (gesture), Sound (non-verbal sounds).
-  - **Make sounds only draws sound-friendly words** (words flagged in the category's `sound` list, such as animals, vehicles, instruments and noisy actions). The category picker on the "Who's up?" screen and mid-turn then lists only categories that have sound words, with their sound-word counts; switching to Make sounds from a category without any falls back to All categories.
+  - **Make sounds only draws sound-friendly words** (words flagged in the category's `sound` list, such as animals, vehicles, instruments and noisy actions). The category picker on the "Who plays now?" screen and mid-turn then lists only categories that have sound words, with their sound-word counts; switching to Make sounds from a category without any falls back to All categories.
 - Difficulty scores: Easy = 1, Medium = 2, Hard = 5.
 - Difficulty can be changed before every word. A correctly guessed word awards the active player the points of that word's own difficulty. Skipped words award zero.
 - The category can be changed mid-turn from a picker with a Back button. This must never pause, reset, or otherwise affect the timer (the timer runs from a fixed deadline).
-- When the timer expires, return to the "Who's up?" screen. The game ends after each player has had one turn.
+- When the timer expires, return to the "Who plays now?" screen. The game ends after each player has had one turn.
 - Results screen: announce the highest scorer (show all tied winners), per-player guessed/skipped/points, the group's all-time leaderboard, play again with the same players, copy results, or start fresh.
 
 ## Saved groups and leaderboard
 - Starting a game saves the group (name + players + turn length) to SQLite: a new group is created, or the loaded group is updated in place. The group name is optional; it defaults to the player names.
 - The setup screen lists saved groups (most recently played first). Tapping one loads its players and turn length; **Start a new group instead** clears the selection; **Delete** removes the group and all its games (asks first).
 - Every game is a row in `games` with the line-up, turn length, word logs and finished-player indexes. Progress is saved after every finished turn and every review change (debounced ~400ms, flushed with a `keepalive` request on `pagehide`, Play again and Start fresh). Nothing is sent mid-turn: a turn interrupted by closing the tab is simply played again.
-- A group with an unfinished game shows **Resume game · x/y turns**, which restores the game on the "Who's up?" screen (or results if every turn was done). Only one unfinished game per group is kept; starting a new one discards the old. **Quit game** deletes the unfinished game.
+- A group with an unfinished game shows **Continue · x/y**, which restores the game on the "Who plays now?" screen (or results if every turn was done). Only one unfinished game per group is kept; starting a new one discards the old. **Quit game** deletes the unfinished game.
 - When the results screen appears the game is marked `finished`; later review edits keep updating that same row, so the all-time leaderboard stays correct.
 - The all-time leaderboard is **derived on the server from the stored word logs** (same Easy 1 / Medium 2 / Hard 5 rule as `summarize`; keep `server/db.js` in sync if scoring changes). Per player name (case-insensitive): games, wins (every tied top scorer with more than 0 points gets a win), total points, guessed, skipped, best game. Sorted by wins, then points.
 - If the server can't be reached the game still plays; a small error explains that the result may not be kept.
+- The screen says **Correct**; the stored result is still `guessed`.
 - Word review: every word a clue-giver sees is logged per player with its result (`guessed` or `skipped`). Guessed/skipped counts, points, rankings and the winner are always **derived from that log** (`summarize`), never stored separately, so they cannot drift out of sync.
-  - Review is available as soon as a player finishes, not only at the end. The "Who's up?" screen shows a recap with a **Review words** button for the player who just finished, and **every finished player keeps their own Review words button** under their name until the game ends, so earlier players can be corrected at any time. Starting the next turn closes any open review.
-  - On the results screen every player row has a **Review** button.
-  - In review, each word can be switched between **Guessed** and **Skipped**. Points use that word's own difficulty, and the leaderboard and winner update immediately.
+  - Review is available as soon as a player finishes, not only at the end. The "Who plays now?" screen shows a recap with a **Check words** button for the player who just finished, and **every finished player keeps their own Check words button** under their name until the game ends, so earlier players can be corrected at any time. Starting the next turn closes any open review.
+  - On the results screen every player row has a **Check** button.
+  - In review, each word can be switched between **Correct** and **Skipped**. Points use that word's own difficulty, and the leaderboard and winner update immediately.
   - A word still on screen when the turn ends (time up or ended early) is logged as skipped and labelled "on screen when time ran out", so it can be corrected.
   - Review edits only change scores. They do not touch the remembered-words list used to avoid repeats.
 
 ## UX requirements
+- **Plain, short words.** Many players are not native English speakers. Buttons and messages use everyday words; cut text that isn't needed.
+- Text is at least 13px (15px from 601px wide), readable on its background (4.5:1), with a visible focus ring. Errors use `role="alert"`.
+- Ask before anything that loses work or removes a person. Disable a button while its request runs. Server requests time out after 8s (`safeFetch`).
+- Fonts are bundled (`@fontsource`); never load anything from another site.
 - Keep the active word prominent and private to the clue-giver's view.
 - Make the timer large and warn visually in the final 30 seconds.
 - Make score changes immediate and visible.
@@ -175,6 +180,6 @@ A game keeps its own copy of the line-up, so renaming a group's players later do
 - Validate player names: require at least two players and unique names (players find themselves by name).
 - No root-absolute URLs in client code (see "Running behind Caddy").
 - Never expose the answer in the guessers' prompt text; it is intentionally displayed for the active clue-giver.
-- Never repeat a word during a game, and avoid repeating words from earlier games on the same device. Played words are remembered in the browser (`localStorage`, key `word-party:v1`) until that category/difficulty pool is exhausted; then only that pool is reshuffled, and words already shown in the current game stay excluded (small pools, such as some sound pools, then show "No more words" instead of repeating). The setup screen offers "Forget played words" to clear the memory.
+- Never repeat a word during a game, and avoid repeating words from earlier games on the same device. Played words are remembered in the browser (`localStorage`, key `word-party:v1`) until that category/difficulty pool is exhausted; then only that pool is reshuffled, and words already shown in the current game stay excluded (small pools, such as some sound pools, then show "No more words" instead of repeating). The setup screen offers "Use old words again" to clear the memory.
 - The same storage also remembers the chosen turn length. Groups, games and the leaderboard are persisted in SQLite (see above); the turn in progress is not, and resets on refresh.
 - Data stays on this server (SQLite file plus the small `localStorage` entry above); do not add analytics or external network calls without an explicit product decision.

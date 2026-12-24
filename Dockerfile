@@ -1,7 +1,7 @@
 FROM node:22.16-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY . .
 RUN npm run build
 
@@ -9,7 +9,7 @@ FROM node:22.16-alpine
 ENV NODE_ENV=production PORT=8080 DB_PATH=/app/data/word-party.db
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 COPY server ./server
 RUN mkdir -p /app/data && chown node:node /app/data

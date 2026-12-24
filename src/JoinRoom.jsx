@@ -14,11 +14,12 @@ export default function JoinRoom({ code, onLeave }) {
   const [message, setMessage] = useState('');
   const [closed, setClosed] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [joining, setJoining] = useState(false);
 
   usePoll(async () => {
     try { setView(await api(`rooms/${code}`, { key: creds.key })); setOffline(false); }
     catch (e) {
-      if (e.status === 401) { setCreds(null); setView(null); }
+      if (e.status === 401) { if (view) setMessage('You were removed. Join again?'); setCreds(null); setView(null); }
       else if (e.status === 404) setClosed(true);
       else setOffline(true);
     }
@@ -26,6 +27,8 @@ export default function JoinRoom({ code, onLeave }) {
 
   async function join(e) {
     e.preventDefault();
+    if (joining) return;
+    setJoining(true);
     try {
       const player = await api(`rooms/${code}/players`, { method: 'POST', body: { name } });
       const next = { code, key: player.key, name: player.name };
@@ -33,9 +36,11 @@ export default function JoinRoom({ code, onLeave }) {
     } catch (err) {
       if (err.status === 404) setClosed(true); else setMessage(err.message);
     }
+    setJoining(false);
   }
 
   async function leave() {
+    if (creds && !closed && !window.confirm('Leave the game?')) return;
     if (creds && view) await api(`rooms/${code}/players/${view.id}`, { method: 'DELETE', key: creds.key }).catch(() => {});
     save(null); onLeave();
   }
@@ -45,8 +50,8 @@ export default function JoinRoom({ code, onLeave }) {
     if (!creds) return <form onSubmit={join}>
       <h1 className="ready-title">Your name?</h1>
       <div className="player-input group-name"><input aria-label="Your name" value={name} maxLength="24" onChange={e => setName(e.target.value)} autoFocus /></div>
-      {message && <p className="error">{message}</p>}
-      <button type="submit" className="primary start" disabled={!name.trim()}>Join <span>→</span></button>
+      {message && <p className="error" role="alert">{message}</p>}
+      <button type="submit" className="primary start" disabled={!name.trim() || joining}>{joining ? 'Joining…' : 'Join'} <span>→</span></button>
     </form>;
     if (!view) return <h1 className="ready-title">Joining…</h1>;
     if (view.status === 'playing' && view.inRound) return <>
@@ -60,14 +65,14 @@ export default function JoinRoom({ code, onLeave }) {
     </>;
     return <>
       <h1 className="ready-title bi-name">{view.name}</h1>
-      <p className="intro">{view.status === 'playing' ? 'You’re in from the next round.' : 'Waiting to start…'}</p>
+      <p className="intro">{view.status === 'playing' ? 'You play in the next round.' : 'Waiting to start…'}</p>
     </>;
   };
 
   return <section className="panel ready bi-center">
     <div className="eyebrow">BLEND IN · ROOM {code}</div>
     {screen()}
-    {offline && <p className="error">Reconnecting…</p>}
+    {offline && <p className="error" role="alert">Connecting again…</p>}
     <button type="button" className="text-button centered" onClick={leave}>Leave</button>
   </section>;
 }
