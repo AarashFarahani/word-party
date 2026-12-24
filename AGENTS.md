@@ -4,11 +4,11 @@
 Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, and **Blend In**, a hidden-spy game.
 
 ## Game menu
-- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game and `src/BlendIn.jsx` is Blend In. `src/shared.js` (`api`, `formatTime`, wake lock, polling, alarm) and `src/ui.jsx` (`HoldCard`, `TimeUp`) hold shared code.
+- `src/main.jsx` is the shell: header and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game and `src/BlendIn.jsx` is Blend In. `src/shared.js` (`api`, `safeFetch`, `formatTime`, `nextName`, wake lock, leave warning, polling, alarm) and `src/ui.jsx` (`HoldCard`, `TimeUp`) hold shared code. A `?join=CODE` link skips the menu and opens `src/JoinRoom.jsx`.
 - To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
-- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party offers **← All games** on its setup screen only; Blend In on its setup and result screens.
+- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Both games offer **← All games** on their setup and result screens only (Word Party sends any waiting save first).
 - Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
-- The sections below about rules, saved groups, the API, the word list and the database describe Word Party, unless they are under "Blend In".
+- "Core rules", "Saved groups and leaderboard", "API", "Word list" and "Database" below describe Word Party. "Timer and alarm" and "UX requirements" apply to both games.
 
 ## Models
 
@@ -45,6 +45,7 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - Backend: Node.js + Express
 - Database: SQLite through Node's built-in `node:sqlite` (Node 22.13+, no native npm dependency). Code in `server/db.js`; file at `DB_PATH` (default `data/word-party.db`, `/app/data/word-party.db` in Docker).
 - Deployment: Docker Compose; one application container listens on 8080 inside the container and is published on host port **8085** (8080 is already used by the Stock app on the same host). `./data` is mounted at `/app/data` so the database survives rebuilds and `docker compose down`.
+- Other runtime packages: `qrcode-generator` (the join QR) and `@fontsource` (bundled fonts). The Dockerfile uses `npm ci`, so commit `package-lock.json` with any dependency change.
 - No external service is required. The `npm start` script passes `--disable-warning=ExperimentalWarning` because `node:sqlite` is still flagged experimental.
 
 ## Blend In
@@ -58,13 +59,15 @@ An original hidden-spy game: keep its name and word list our own, and do not cop
 - The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Mistake? End round", until Show word. Never tell the table that a claimant is not the spy.
 - At time up there is one last vote; no agreement means the spy wins.
 - Spy win: 2 points to the spy. Group win: 1 point to each other player. Cancelled rounds score nothing.
-- `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address), `blend-in:host` (QR room code, keys, clock, used votes, so a refresh can resume), `blend-in:join` (a phone's room code, key and name). A pass-the-device round is never stored.
+- `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address), `blend-in:host` (QR room code, keys, clock, used votes, so a refresh can resume), `blend-in:join` (a phone's room code, key and name). A pass-the-device round is never stored, so the browser asks before a refresh closes it.
+- A host who also plays can see their card with **My card**, before and during the round.
 
 ### QR rooms
 - `server/rooms.js`, in memory only (no database; a restart closes rooms), expiring after 3 idle hours, max 100. No login: anyone on the network with the code can join. Keys are sent in the `X-Key` header, never in a URL.
 - `POST api/rooms` → `{ code, hostKey }`. `POST api/rooms/:code/players { name }` → `{ id, key, name }` (409 name taken or full).
 - `GET api/rooms/:code`: the caller's own view. A player gets only their card; the host gets no spy or word until reveal or finish.
 - Host only: `POST .../round { exclude }`, `.../reveal { roundNo }`, `.../finish { roundNo, winner }` (`winner: null` cancels). `DELETE .../players/:id` (that player at any time; the host not mid-round), `DELETE api/rooms/:code`.
+- Players who join mid-round play from the next one. Removing someone asks first. With a saved room, setup offers **Go back to room** first; **New QR code** closes the old room.
 - The join link is `?join=CODE` on the page's own address; `main.jsx` then shows `src/JoinRoom.jsx`. On `localhost` the host is asked for the computer's Wi-Fi address. Screens poll every 2 seconds. The QR is drawn with `qrcode-generator`.
 
 ## Timer and alarm
@@ -81,22 +84,22 @@ Both games show a large countdown (amber at 30s, red at 10s) and, when time runs
 - Difficulty can be changed before every word. A correctly guessed word awards the active player the points of that word's own difficulty. Skipped words award zero.
 - The category can be changed mid-turn from a picker with a Back button. This must never pause, reset, or otherwise affect the timer (the timer runs from a fixed deadline).
 - When the timer expires, return to the "Who plays now?" screen. The game ends after each player has had one turn.
-- Results screen: announce the highest scorer (show all tied winners), per-player guessed/skipped/points, the group's all-time leaderboard, play again with the same players, copy results, or start fresh.
+- Results screen: announce the highest scorer (show all tied winners), per-player correct/skipped/points, the group's all-time leaderboard (headed **All games**), play again, copy results, change players, or go to **← All games**.
 
 ## Saved groups and leaderboard
 - Starting a game saves the group (name + players + turn length) to SQLite: a new group is created, or the loaded group is updated in place. The group name is optional; it defaults to the player names.
-- The setup screen lists saved groups (most recently played first). Tapping one loads its players and turn length; **Start a new group instead** clears the selection; **Delete** removes the group and all its games (asks first).
-- Every game is a row in `games` with the line-up, turn length, word logs and finished-player indexes. Progress is saved after every finished turn and every review change (debounced ~400ms, flushed with a `keepalive` request on `pagehide`, Play again and Start fresh). Nothing is sent mid-turn: a turn interrupted by closing the tab is simply played again.
-- A group with an unfinished game shows **Continue · x/y**, which restores the game on the "Who plays now?" screen (or results if every turn was done). Only one unfinished game per group is kept; starting a new one discards the old. **Quit game** deletes the unfinished game.
+- The setup screen lists saved groups (most recently played first). Tapping one loads its players and turn length; **＋ New group** clears the selection; **Delete** removes the group and all its games (asks first).
+- Every game is a row in `games` with the line-up, turn length, word logs and finished-player indexes. Progress is saved after every finished turn and every review change (debounced ~400ms, flushed with a `keepalive` request on `pagehide`, Play again, Change players and ← All games). Nothing is sent mid-turn: a turn interrupted by closing the tab is simply played again.
+- A group with an unfinished game shows **Continue · x/y**, which restores the game on the "Who plays now?" screen (or results if every turn was done). Only one unfinished game per group is kept; starting a new one discards the old (the app asks first). **Quit game** deletes the unfinished game.
 - When the results screen appears the game is marked `finished`; later review edits keep updating that same row, so the all-time leaderboard stays correct.
 - The all-time leaderboard is **derived on the server from the stored word logs** (same Easy 1 / Medium 2 / Hard 5 rule as `summarize`; keep `server/db.js` in sync if scoring changes). Per player name (case-insensitive): games, wins (every tied top scorer with more than 0 points gets a win), total points, guessed, skipped, best game. Sorted by wins, then points.
-- If the server can't be reached the game still plays; a small error explains that the result may not be kept.
+- If the server can't be reached the game still plays; a small error says the scores can't be saved.
 - The screen says **Correct**; the stored result is still `guessed`.
 - Word review: every word a clue-giver sees is logged per player with its result (`guessed` or `skipped`). Guessed/skipped counts, points, rankings and the winner are always **derived from that log** (`summarize`), never stored separately, so they cannot drift out of sync.
   - Review is available as soon as a player finishes, not only at the end. The "Who plays now?" screen shows a recap with a **Check words** button for the player who just finished, and **every finished player keeps their own Check words button** under their name until the game ends, so earlier players can be corrected at any time. Starting the next turn closes any open review.
   - On the results screen every player row has a **Check** button.
   - In review, each word can be switched between **Correct** and **Skipped**. Points use that word's own difficulty, and the leaderboard and winner update immediately.
-  - A word still on screen when the turn ends (time up or ended early) is logged as skipped and labelled "on screen when time ran out", so it can be corrected.
+  - A word still on screen when the turn ends (time up or ended early) is logged as skipped and labelled "time ran out", so it can be corrected.
   - Review edits only change scores. They do not touch the remembered-words list used to avoid repeats.
 
 ## UX requirements
@@ -108,13 +111,13 @@ Both games show a large countdown (amber at 30s, red at 10s) and, when time runs
 - Make the timer large and warn visually in the final 30 seconds.
 - Make score changes immediate and visible.
 - Support name, category, and difficulty selection before each player's turn, and difficulty/category changes during the turn.
-- Show live turn stats (guessed, skipped, points) and flash the points earned on each correct guess.
+- Show live turn stats (correct, skipped, points) and flash the points earned on each correct guess.
 - Let players check and correct what was recorded (word review) after their turn and again at the end of the game. Review toggles must be at least 44px tall.
 - Provide responsive layouts for desktop, tablet, and phone. **Tablets are the primary target** (a shared device passed around a group):
   - Touch targets are at least 44px tall; text inputs are at least 16px (avoids iOS zoom-on-focus).
   - At 601px and wider, type and controls scale up; at 900px and wider the game screen uses two columns (word on the left, stats and controls on the right).
   - Buttons use `touch-action: manipulation`, there is no pull-to-refresh (`overscroll-behavior: none`), and sticky hover states are disabled on touch devices.
-  - The Screen Wake Lock API keeps the screen on during play where supported (needs HTTPS or localhost; silently ignored otherwise).
+  - The Screen Wake Lock API keeps the screen on during play where supported (needs HTTPS or localhost). Where it is missing, both games say to turn off auto-lock.
   - Respect safe-area insets (`viewport-fit=cover`) and add new controls with tablet tap size in mind.
 
 ## API
@@ -131,7 +134,7 @@ Both games show a large countdown (amber at 30s, red at 10s) and, when time runs
 - `GET /api/groups/:id/leaderboard`: `{ games, players: [{ name, games, wins, points, guessed, skipped, best, rank }] }`.
 - `POST /api/groups/:id/games` with `{ players, turnMinutes }`: start a game (drops any other unfinished game of the group).
 - `GET /api/games/:id`, `PUT /api/games/:id` with `{ logs, played, status: 'playing' | 'finished' }`, `DELETE /api/games/:id`.
-- Request bodies are validated and normalised on the server; unknown `/api/*` routes return JSON 404.
+- Request bodies are validated and normalised on the server; unknown `/api/*` routes return JSON 404. Blend In's room routes are listed under "QR rooms".
 
 ## Word list
 `server/words.json` is grouped by category, then difficulty:
@@ -182,4 +185,4 @@ A game keeps its own copy of the line-up, so renaming a group's players later do
 - Never expose the answer in the guessers' prompt text; it is intentionally displayed for the active clue-giver.
 - Never repeat a word during a game, and avoid repeating words from earlier games on the same device. Played words are remembered in the browser (`localStorage`, key `word-party:v1`) until that category/difficulty pool is exhausted; then only that pool is reshuffled, and words already shown in the current game stay excluded (small pools, such as some sound pools, then show "No more words" instead of repeating). The setup screen offers "Use old words again" to clear the memory.
 - The same storage also remembers the chosen turn length. Groups, games and the leaderboard are persisted in SQLite (see above); the turn in progress is not, and resets on refresh.
-- Data stays on this server (SQLite file plus the small `localStorage` entry above); do not add analytics or external network calls without an explicit product decision.
+- Data stays on this server and in the browser (the SQLite file, in-memory rooms and the `localStorage` keys above); do not add analytics or external network calls without an explicit product decision.
