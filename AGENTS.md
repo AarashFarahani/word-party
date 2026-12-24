@@ -4,7 +4,7 @@
 Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, and **Blend In**, a hidden-spy game.
 
 ## Game menu
-- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game and `src/BlendIn.jsx` is Blend In. `src/shared.js` holds what both use (`formatTime`, `useWakeLock`).
+- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game and `src/BlendIn.jsx` is Blend In. `src/shared.js` (`api`, `formatTime`, wake lock, polling, alarm) and `src/ui.jsx` (`HoldCard`, `TimeUp`) hold shared code.
 - To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
 - Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party offers **← All games** on its setup screen only; Blend In on its setup and result screens.
 - Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
@@ -48,17 +48,27 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - No external service is required. The `npm start` script passes `--disable-warning=ExperimentalWarning` because `node:sqlite` is still flagged experimental.
 
 ## Blend In
-An original game: keep its name, places and roles our own, and do not copy a published game's lists or art. It runs entirely in the browser, with no server, API or database use.
-- 3–12 players on one shared device. Everyone gets the same secret place with their own role, except one random spy whose card only says they are the spy. A random player asks first. No asking back the person who just asked you (a spoken rule; the app does not track questions).
-- Rounds are 8 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Accusing, checking a card and claiming to be the spy all pause it.
-- **Card privacy:** "Pass to <name>" comes first, and the card is in the page only while the button is held. Spy and non-spy cards must keep the same layout, size, colours and behaviour; add no spy-only cue.
-- **Accusing:** each player may accuse once per round. A unanimous vote reveals the accused (second tap to confirm). A non-spy conviction means the spy wins; a caught spy gets one guess at the place, which is not shown until the round ends.
-- The spy may reveal themselves and guess at any point before the round ends. Right guess: spy wins; wrong: group wins. This route alone offers "Pressed by mistake: cancel round". Never tell the table that a claimant is not the spy.
-- At time up there is one final accusation; no agreement means the spy wins.
-- All possible places are always listed on the round screen, so reading them gives nothing away.
-- Spy win: 2 points to the spy. Group win: 1 point to each non-spy. Cancelled rounds score nothing.
-- `localStorage` key `blend-in:v1` keeps player names, scores (by lower-cased name) and recently used place ids. The current round is never stored; a refresh loses it.
-- Places and roles are in `src/locations.js`: each needs at least 11 unique roles. Ids are stored in the recent list.
+An original hidden-spy game: keep its name and word list our own, and do not copy a published game's lists or art. Keep screen text short and plain.
+- 3–12 players. Everyone's card shows the same secret word, except one random spy whose card says only `Spy`. No roles. A random player asks first; no asking back the person who just asked you (a spoken rule).
+- Words are in `server/blend-words.json` (`{ "Category": [words] }`, 1,000+, imported by both client and server). Each must be widely known and unique, at most 22 characters, never "Spy". The category shows on the shared screen, never on the card. Used words are not repeated until all are used.
+- **Two ways to deal**, chosen on the setup screen: **Pass the device** (all in the browser) and **Scan QR code** (each phone shows its own card).
+- **Card privacy:** the word is in the page only while the button is held (`HoldCard` in `src/ui.jsx`). `Spy` and other words must look and behave the same; add no spy-only cue. Pass mode shows "Pass to <name>" first.
+- Rounds are 8 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it.
+- **Vote:** each player may call one per round. If everyone else agrees (second tap), a non-spy means the spy wins; a caught spy guesses.
+- The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Pressed by mistake: cancel round", until Show word. Never tell the table that a claimant is not the spy.
+- At time up there is one last vote; no agreement means the spy wins.
+- Spy win: 2 points to the spy. Group win: 1 point to each other player. Cancelled rounds score nothing.
+- `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address), `blend-in:host` (QR room code, keys, clock, used votes, so a refresh can resume), `blend-in:join` (a phone's room code, key and name). A pass-the-device round is never stored.
+
+### QR rooms
+- `server/rooms.js`, in memory only (no database; a restart closes rooms), expiring after 3 idle hours, max 100. No login: anyone on the network with the code can join. Keys are sent in the `X-Key` header, never in a URL.
+- `POST api/rooms` → `{ code, hostKey }`. `POST api/rooms/:code/players { name }` → `{ id, key, name }` (409 name taken or full).
+- `GET api/rooms/:code`: the caller's own view. A player gets only their card; the host gets no spy or word until reveal or finish.
+- Host only: `POST .../round { exclude }`, `.../reveal { roundNo }`, `.../finish { roundNo, winner }` (`winner: null` cancels). `DELETE .../players/:id` (host or that player, not mid-round), `DELETE api/rooms/:code`.
+- The join link is `?join=CODE` on the page's own address; `main.jsx` then shows `src/JoinRoom.jsx`. On `localhost` the host is asked for the computer's Wi-Fi address. Screens poll every 2 seconds. The QR is drawn with `qrcode-generator`.
+
+## Timer and alarm
+Both games show a large countdown (amber at 30s, red at 10s) and, when time runs out, the full-screen `TimeUp` overlay with a Web Audio beep until **Stop** (auto-silent after 30s). Call `unlockAudio()` inside the tap that starts a clock, before any `await`, or iOS stays silent. "End turn early" has no alarm.
 
 ## Core rules
 - Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/WordParty.jsx`; the setup screen, "Who's up?" grid, results and copied results all adapt to the count, so raise it there only).
@@ -90,7 +100,7 @@ An original game: keep its name, places and roles our own, and do not copy a pub
 
 ## UX requirements
 - Keep the active word prominent and private to the clue-giver's view.
-- Make the timer visible and warn visually in the final 30 seconds.
+- Make the timer large and warn visually in the final 30 seconds.
 - Make score changes immediate and visible.
 - Support name, category, and difficulty selection before each player's turn, and difficulty/category changes during the turn.
 - Show live turn stats (guessed, skipped, points) and flash the points earned on each correct guess.

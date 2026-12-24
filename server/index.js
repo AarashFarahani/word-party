@@ -148,6 +148,7 @@ app.put('/api/games/:id', (req, res) => {
 app.delete('/api/games/:id', (req, res) => {
   idParam(req) && db.deleteGame(idParam(req)) ? res.status(204).end() : res.status(404).json({ error: 'Game not found' });
 });
+app.use('/api/rooms', require('./rooms'));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.use(express.static(path.join(__dirname, '..', 'dist')));

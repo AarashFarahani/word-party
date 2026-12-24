@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { formatTime, useWakeLock } from './shared.js';
+import { api, formatTime, unlockAudio, useWakeLock } from './shared.js';
+import { TimeUp } from './ui.jsx';
 
 const DIFFICULTIES = [
   { id: 'easy', name: 'Easy', points: 1, note: 'Everyday words' },
@@ -27,16 +28,6 @@ const summarize = log => log.reduce((s, e) => e.result === 'guessed'
 const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; } };
 const saveStore = patch => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadStore(), ...patch })); } catch { /* storage unavailable */ } };
 const loadSeen = () => { const s = loadStore().seen; return Array.isArray(s) ? s.filter(u => u && typeof u.id === 'string') : []; };
-
-// Saved groups, games and the all-time leaderboard live in the server's SQLite database.
-// Paths are relative on purpose (no leading slash) so the app works behind the Caddy prefix.
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`api/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  if (res.status === 204) return null;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
-}
 
 function AllTimeBoard({ board, groupName }) {
   if (!board || !board.games) return null;
@@ -95,6 +86,7 @@ export default function WordParty({ onExit }) {
   const [lastTurn, setLastTurn] = useState(null);       // { name, index } of the player who just finished
   const [reviewFor, setReviewFor] = useState(null);       // player index whose words are open for review
   const [pop, setPop] = useState(null);
+  const [timeUp, setTimeUp] = useState(null);       // alarm overlay: { name, points }
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -172,7 +164,7 @@ export default function WordParty({ onExit }) {
   }, [phase, activeIndex]);
 
   useEffect(() => {
-    if (phase === 'playing' && seconds === 0) finishTurn();
+    if (phase === 'playing' && seconds === 0) { setTimeUp({ name: players[activeIndex], points: current.points }); finishTurn(); }
   }, [seconds, phase]);
 
   useWakeLock(phase === 'ready' || phase === 'playing');
@@ -296,6 +288,7 @@ export default function WordParty({ onExit }) {
 
   async function startTurn() {
     if (activeIndex === null) { setMessage('Tap your name first.'); return; }
+    unlockAudio();   // must run inside the tap, before any await, so the alarm can sound later
     turnToken.current += 1;
     deadlineRef.current = Date.now() + turnSeconds * 1000;
     setLogs(l => ({ ...l, [activeIndex]: [] })); setReviewFor(null);
@@ -373,7 +366,6 @@ export default function WordParty({ onExit }) {
     {phase === 'setup' && <section className="panel setup">
       <button type="button" className="back-link" onClick={onExit}>← All games</button>
       <div className="eyebrow">WORD PARTY</div><h1>Let the words<br/><span>bring you together.</span></h1>
-      <p className="intro">One secret word. One clue-giver. Everyone else guesses. How many can your group get in {turnMinutes} minutes?</p>
       {groups.length > 0 && <>
         <div className="section-heading"><h2>Saved groups</h2><span>Tap a group to play again</span></div>
         <div className="group-list">{groups.map(g => <div className={`group-card ${groupId === g.id ? 'selected' : ''}`} key={g.id}>
@@ -395,10 +387,9 @@ export default function WordParty({ onExit }) {
       <button className="add-player" onClick={addPlayer} disabled={players.length >= MAX_PLAYERS}>＋ Add another player</button>
       <div className="section-heading"><h2>How long is each turn?</h2><span>Same for every player</span></div>
       <div className="time-grid" role="group" aria-label="Turn length in minutes">{TURN_OPTIONS.map(m => <button key={m} type="button" aria-pressed={turnMinutes === m} className={`difficulty time-option ${turnMinutes === m ? 'selected' : ''}`} onClick={() => chooseMinutes(m)}><b>{m}</b><strong>min</strong></button>)}</div>
-      <div className="setup-hint">Everyone plays one turn, in any order. When it's your turn, tap your name and pick a category and difficulty. You can change both again before every word.</div>
       {message && <p className="error">{message}</p>}
       <button className="primary start" onClick={startGame}>Start the game <span>→</span></button>
-      <p className="fine-print">{turnMinutes} minutes per player · Up to {MAX_PLAYERS} players · Words you've played won't come back in later games until a pool runs out{seenCount > 0 && <> · <button className="text-button" onClick={forgetPlayedWords}>Forget {seenCount} played words</button></>}</p>
+      {seenCount > 0 && <p className="fine-print"><button className="text-button" onClick={forgetPlayedWords}>Forget {seenCount} played words</button></p>}
     </section>}
 
     {phase === 'ready' && <section className="panel ready">
@@ -407,7 +398,6 @@ export default function WordParty({ onExit }) {
       </div>}
       <div className="eyebrow">TURN {played.length + 1} OF {players.length}</div>
       <h1 className="ready-title">Who's up?</h1>
-      <p className="intro">Tap your name, choose how you want to play, then start your {turnMinutes}-minute turn.</p>
       <div className="player-picks">{players.map((name, i) => {
         const done = played.includes(i);
         return <div className="player-slot" key={i}><button type="button" disabled={done} aria-pressed={activeIndex === i} className={`player-pick ${activeIndex === i ? 'selected' : ''} ${done ? 'done' : ''}`} onClick={() => { setActiveIndex(i); setMessage(''); }}>
@@ -428,14 +418,13 @@ export default function WordParty({ onExit }) {
       <div className="mode-grid">{MODES.map(m => <button key={m.id} type="button" onClick={() => chooseMode(m.id)} className={`mode-card ${mode === m.id ? 'selected' : ''}`}><span>{m.icon}</span><b>{m.name}</b><small>{m.detail}</small></button>)}</div>
       {message && <p className="error">{message}</p>}
       <button className="primary start" onClick={startTurn} disabled={activeIndex === null}>{activePlayer ? `Start ${activePlayer}'s turn` : 'Tap your name to start'} <span>→</span></button>
-      <p className="fine-print">During your turn you can change the difficulty for each next word, or switch category without stopping the clock.</p>
       {saveError && <p className="error">{saveError}</p>}
       <button className="text-button centered" onClick={quitGame}>Quit game</button>
     </section>}
 
     {phase === 'playing' && <section className="panel game-panel">
       <div className="game-meta"><span className="eyebrow">TURN {played.length + 1} OF {players.length}</span><span className="category-chip">{categoryLabel}</span></div>
-      <div className="player-turn"><div><div className="muted-label">IT'S YOUR TURN</div><h1>{activePlayer}</h1></div><div className={`timer ${seconds <= 30 ? 'urgent' : ''}`} role="timer" aria-label="Time left"><span>TIME LEFT</span><strong>{formatTime(seconds)}</strong></div></div>
+      <div className="player-turn"><div><div className="muted-label">IT'S YOUR TURN</div><h1>{activePlayer}</h1></div><div className={`timer ${seconds <= 10 ? 'urgent' : seconds <= 30 ? 'warn' : ''}`} role="timer" aria-label="Time left"><span>TIME LEFT</span><strong>{formatTime(seconds)}</strong></div></div>
       <div className="progress"><div style={{ width: `${(seconds / turnSeconds) * 100}%` }}/></div>
 
       {pickingCategory ? <div className="picker">
@@ -452,7 +441,7 @@ export default function WordParty({ onExit }) {
           {word ? <><div className="secret-word">{word.word}</div><div className="word-category">{word.category}</div></> : <div className="secret-word waiting">{busy ? 'Choosing a word…' : 'No word available'}</div>}
           <div className="mode-hint">{selectedMode.icon} <b>{selectedMode.name}:</b> {selectedMode.detail}</div>
         </div>
-        <div className="howto"><span className="howto-icon">👀</span><p><b>Show this word only to the clue-giver.</b><br/>Everyone else: look away, then start guessing!</p></div>
+        <div className="howto"><span className="howto-icon">👀</span><p><b>Only the clue-giver looks.</b></p></div>
         </div><div className="game-side">
         <div className="turn-stats">
           <div><b>{current.guessed}</b><span>Guessed</span></div>
@@ -467,7 +456,7 @@ export default function WordParty({ onExit }) {
         {word || busy
           ? <div className="game-actions"><button className="secondary" onClick={skipWord} disabled={!word || busy}>Skip word <span>↷</span></button><button className="primary" onClick={guessedIt} disabled={!word || busy}>They guessed it! <span>+{pointsFor(word?.difficulty)} pts</span></button></div>
           : <div className="game-actions single"><button className="primary" onClick={() => drawWord()}>Get a new word <span>↻</span></button></div>}
-        <div className="game-footer"><span>Score updates live</span><button className="text-button" onClick={requestEndTurn}>{confirmEnd ? 'Tap again to end turn' : 'End turn early'}</button></div>
+        <div className="game-footer"><span/><button className="text-button" onClick={requestEndTurn}>{confirmEnd ? 'Tap again to end turn' : 'End turn early'}</button></div>
       </div></div>}
     </section>}
 
@@ -494,7 +483,6 @@ export default function WordParty({ onExit }) {
         <button className="row-review" aria-expanded={reviewFor === r.i} onClick={() => setReviewFor(reviewFor === r.i ? null : r.i)}>{reviewFor === r.i ? 'Hide' : 'Review'}</button>
         {reviewFor === r.i && <div className="leader-review"><ReviewCard name={r.name} log={logs[r.i] || []} onSet={(k, res) => setResult(r.i, k, res)} onClose={() => setReviewFor(null)} /></div>}
       </div>)}</div>
-      <p className="review-note">Tap Review next to a player to check the words they guessed or skipped and fix any mistakes. The winner updates as you go.</p>
       <AllTimeBoard board={board} groupName={groupName} />
       {saveError && <p className="error">{saveError}</p>}
       <div className="result-actions">
@@ -503,5 +491,6 @@ export default function WordParty({ onExit }) {
         <button className="text-button centered" onClick={newGame}>Change players or start fresh</button>
       </div>
     </section>}
+    {timeUp && <TimeUp detail={`${timeUp.name}: ${timeUp.points} pts`} onDone={() => setTimeUp(null)} />}
   </>;
 }
