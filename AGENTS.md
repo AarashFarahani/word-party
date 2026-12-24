@@ -1,7 +1,14 @@
-# Agent guide — Word Party
+# Agent guide — Game Night
 
 ## Product goal
-Build and maintain a friendly, local, pass-and-play party game where players help others guess meaningful words.
+Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**; its first game is **Word Party**, where players help others guess meaningful words.
+
+## Game menu
+- `src/main.jsx` is the shell: header, footer and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is the Word Party game.
+- To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
+- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party offers **← All games** on its setup screen only.
+- Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
+- The sections below about rules, saved groups, the API, the word list and the database describe Word Party.
 
 ## Models
 
@@ -32,7 +39,7 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - No external service is required. The `npm start` script passes `--disable-warning=ExperimentalWarning` because `node:sqlite` is still flagged experimental.
 
 ## Core rules
-- Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/main.jsx`; the setup screen, "Who's up?" grid, results and copied results all adapt to the count, so raise it there only).
+- Minimum two players, maximum 12 (`MAX_PLAYERS` in `src/WordParty.jsx`; the setup screen, "Who's up?" grid, results and copied results all adapt to the count, so raise it there only).
 - Turn length is chosen on the setup screen, before the game starts: 2, 3, 5, 7, 10 or 15 minutes (default 7). It applies to every player and cannot change mid-game.
 - Each player receives one turn of that length. Players choose their own name from those who haven't played yet; turn order is not fixed.
 - The active clue-giver sees the current word; the rest of the group guesses.
@@ -103,10 +110,10 @@ This rule does not authorise committing or pushing. That still needs the user's 
 - The client sends only the ids already played in the requested category/difficulty pool.
 
 ## Icon
-The browser-tab icon is a gold rounded square with a dark "W" (the same mark as the in-app logo). Files live in `public/` and Vite copies them into `dist/`: `favicon.svg` (main), `favicon.ico` (fallback) and `apple-touch-icon.png` (180px, for Add to Home Screen on tablets). `index.html` links them with root-style hrefs, which Vite rewrites to relative `./favicon.svg` because of `base: './'`, so they also load behind Caddy at `/word-party/`. Regenerate the PNG/ICO from the SVG with `rsvg-convert` if the design changes.
+The browser-tab icon is a gold rounded square with a dark "G" (the same mark as the in-app logo). Files live in `public/` and Vite copies them into `dist/`: `favicon.svg` (main), `favicon.ico` (fallback) and `apple-touch-icon.png` (180px, for Add to Home Screen on tablets). `index.html` links them with root-style hrefs, which Vite rewrites to relative `./favicon.svg` because of `base: './'`, so they also load behind Caddy at `/word-party/`. Regenerate the PNG/ICO from the SVG with `rsvg-convert` if the design changes.
 
 ## Running behind Caddy
-The app runs behind the Caddy reverse proxy in `../caddy` at `http://<host>:8800/word-party/` (dashboard tile "Word Party"), and also works directly at `http://<host>:8085/`. It needs **no** extra configuration, base-path variable or environment setting in either case.
+The app runs behind the Caddy reverse proxy in `../caddy` at `http://<host>:8800/word-party/` (dashboard tile "Game Night"), and also works directly at `http://<host>:8085/`. It needs **no** extra configuration, base-path variable or environment setting in either case.
 - Caddy route: `redir /word-party /word-party/` plus `handle /word-party/*` with `uri strip_prefix /word-party` and `reverse_proxy host.docker.internal:8085`, so the app never sees the prefix.
 - This works only because the client uses **relative URLs**. Keep it that way:
   - `vite.config.js` sets `base: './'`, so built assets load from `./assets/...`.

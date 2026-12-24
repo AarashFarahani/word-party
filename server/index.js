@@ -152,4 +152,4 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 app.use(express.static(path.join(__dirname, '..', 'dist')));
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, '..', 'dist', 'index.html')));
-app.listen(PORT, '0.0.0.0', () => console.log(`Word Party listening on ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`Game Night listening on ${PORT}`));

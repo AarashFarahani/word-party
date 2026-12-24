@@ -202,3 +202,17 @@ button{font-family:inherit}
 .alltime-name small{display:block;font-size:10px;color:#89919a}
 @media(max-width:600px){.group-list{grid-template-columns:1fr}.alltime-row{grid-template-columns:28px 1fr 40px 48px 40px;gap:4px}}
 @media(min-width:601px){.group-main b{font-size:16px}.group-main small{font-size:13px}.group-resume,.group-delete{font-size:14px;min-height:48px}.alltime-name b{font-size:16px}.alltime-name small{font-size:12px}.alltime-row>span:not(.alltime-name){font-size:18px}.alltime-row.head>span{font-size:11px}}
+
+/* ---- Game menu ---- */
+.menu h1{font:700 clamp(34px,6vw,52px)/1.05 'Space Grotesk';letter-spacing:-2px;margin:12px 0}
+.game-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.game-card{display:flex;align-items:center;gap:14px;text-align:left;background:#fff;border:1px solid #e5e3dc;border-radius:16px;padding:18px 16px;min-height:96px;color:#243144;font:inherit;cursor:pointer}
+.game-card:hover{border-color:#c08b20;background:#fbf3df}
+.game-icon{width:56px;height:56px;border-radius:15px;background:#17263a;display:grid;place-items:center;font-size:28px;flex:none}
+.game-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.game-info b{font:700 19px 'Space Grotesk'}
+.game-info small{font-size:13px;line-height:1.45;color:#707b88}
+.game-info em{font-style:normal;font-size:11px;font-weight:700;color:#9a7020}
+.game-go{font-size:20px;color:#9a7020}
+.setup>.back-link{display:block;min-height:44px;margin:-10px 0 8px}
+@media(hover:none){.game-card:hover{border-color:#e5e3dc;background:#fff}}

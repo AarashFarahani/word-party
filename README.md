@@ -1,6 +1,8 @@
-# Word Party
+# Game Night
 
-A Dockerized, pass-and-play word guessing game for a group sharing one screen.
+A Dockerized collection of pass-and-play games for a group sharing one screen. The app opens on a game menu; the first game is **Word Party**, a word guessing game.
+
+The project was formerly called Word Party. The folder, container, web address (`/word-party/`) and database file keep the `word-party` name, so saved data and links keep working.
 
 ## Run
 ```bash
@@ -10,7 +12,9 @@ Open http://localhost:8085 (or http://localhost:8800/word-party/ if you run the 
 
 Stop with `docker compose down`.
 
-## How to play
+## How to play Word Party
+Choose **Word Party** on the game menu. **← All games** on its setup screen takes you back.
+
 - Add at least two players, up to 12 (each with a different name).
 - Choose how long each turn lasts: 2, 3, 5, 7, 10 or 15 minutes (default 7). This is set once, before the game, and is the same for everyone.
 - When it's your turn, tap **your name** on the "Who's up?" screen, then choose a category (or All categories), a difficulty, and a clue style. Players can go in any order.
