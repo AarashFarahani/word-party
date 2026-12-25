@@ -3,7 +3,7 @@ import WORDS from '../server/blend-words.json';
 import { api, formatTime, joinUrl, nextName, unlockAudio, useLeaveWarning, usePoll, useWakeLock } from './shared.js';
 import { HoldCard, QrCode, TimeUp } from './ui.jsx';
 
-const ROUND_MS = 8 * 60 * 1000;
+const ROUND_MS = 7 * 60 * 1000;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
 const STORAGE_KEY = 'blend-in:v1';     // names, scores, used words, chosen way to deal. Never the current round.

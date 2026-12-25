@@ -31,7 +31,7 @@ Choose **Word Party** on the game menu. **← All games** on its setup screen ta
 The app runs entirely locally. Saved groups, games and leaderboards are stored in a SQLite database in `./data/word-party.db` (mounted into the container, so it survives rebuilds). A turn that is in progress when the page is refreshed is not saved and is simply replayed. The browser does remember your chosen turn length and which words have been played, so words don't come back in later games until a category/difficulty pool is used up. Use **Use old words again** on the setup screen to start fresh.
 
 ## How to play Blend In
-3–12 players, 8-minute rounds. Everyone gets the same secret word, except one who gets **Spy**.
+3–12 players, 7-minute rounds. Everyone gets the same secret word, except one who gets **Spy**.
 
 Choose how to deal:
 - **Share this device:** add names, then pass the screen around. Hold the button to see your card.

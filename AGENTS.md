@@ -54,7 +54,7 @@ An original hidden-spy game: keep its name and word list our own, and do not cop
 - Words are in `server/blend-words.json` (`{ "Category": [words] }`, about 500, at least 300, imported by both client and server). Each must be an easy, everyday word, unique, at most 22 characters, never "Spy". The category shows on the shared screen, never on the card. Used words are not repeated until all are used.
 - **Two ways to deal**, chosen on the setup screen: **Share this device** (all in the browser) and **Scan QR code** (each phone shows its own card).
 - **Card privacy:** the word is in the page only while the button is held (`HoldCard` in `src/ui.jsx`). `Spy` and other words must look and behave the same; add no spy-only cue. Pass mode shows "Pass to <name>" first.
-- Rounds are 8 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it.
+- Rounds are 7 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it.
 - **Vote:** each player may call one per round. If everyone else agrees (second tap), a non-spy means the spy wins; a caught spy guesses.
 - The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Mistake? End round", until Show word. Never tell the table that a claimant is not the spy.
 - At time up there is one last vote; no agreement means the spy wins.
