@@ -13,6 +13,7 @@ import WordParty from './WordParty.jsx';
 import BlendIn from './BlendIn.jsx';
 import JoinRoom from './JoinRoom.jsx';
 import Doodle from './Doodle.jsx';
+import Wifi from './Wifi.jsx';
 
 // Every game on the menu. To add one: write its component (it gets `onExit` to return here) and list it below.
 const GAMES = [
@@ -34,6 +35,7 @@ function App() {
 
     {joinCode ? <JoinRoom code={joinCode} onLeave={() => { window.history.replaceState(null, '', window.location.pathname); setJoinCode(null); }} />
     : doodleCode ? <Doodle initialCode={doodleCode} onExit={toMenu} />
+    : gameId === 'wifi' ? <Wifi onExit={toMenu} />
     : game ? <game.Component onExit={toMenu} /> : <section className="panel menu">
       <h1>Pick a game</h1>
       <div className="game-list">{GAMES.map(g => <button key={g.id} type="button" className="game-card" onClick={() => setGameId(g.id)}>
@@ -41,6 +43,11 @@ function App() {
         <span className="game-info"><b>{g.name}</b><small>{g.detail}</small><em>{g.players}</em></span>
         <span className="game-go" aria-hidden="true">→</span>
       </button>)}</div>
+      <button type="button" className="game-card wifi-entry" onClick={() => setGameId('wifi')}>
+        <span className="game-icon" aria-hidden="true">📶</span>
+        <span className="game-info"><b>Guest Wi-Fi</b><small>Scan to connect.</small></span>
+        <span className="game-go" aria-hidden="true">→</span>
+      </button>
     </section>}
   </main>;
 }

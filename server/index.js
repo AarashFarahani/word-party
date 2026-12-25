@@ -151,6 +151,28 @@ app.put('/api/games/:id', (req, res) => {
 app.delete('/api/games/:id', (req, res) => {
   idParam(req) && db.deleteGame(idParam(req)) ? res.status(204).end() : res.status(404).json({ error: 'Game not found' });
 });
+// The saved guest Wi-Fi. Bad input is rejected, never shortened: a changed value makes a QR code that fails.
+// The password is returned as stored, because the QR code contains it in readable form anyway.
+function cleanWifi(body = {}) {
+  const ssid = typeof body.ssid === 'string' ? body.ssid.trim() : '';
+  const password = body.password ?? '';
+  if (!ssid) return { error: 'Enter the Wi-Fi name.' };
+  if (/[\x00-\x1f\x7f]/.test(ssid)) return { error: 'This Wi-Fi name is not valid.' };
+  if (Buffer.byteLength(ssid) > 32) return { error: 'This Wi-Fi name is too long.' };
+  if (typeof password !== 'string' || !/^(?:|[\x20-\x7e]{8,63}|[0-9a-fA-F]{64})$/.test(password)) {
+    return { error: 'The password needs 8 to 63 letters, numbers or symbols.' };
+  }
+  return { value: { ssid, password, hidden: body.hidden === true } };
+}
+app.use('/api/wifi', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.get('/api/wifi', (_req, res) => res.json({ network: db.getWifi() }));
+app.put('/api/wifi', (req, res) => {
+  const { value, error } = cleanWifi(req.body);
+  if (error) return res.status(400).json({ error });
+  res.json({ network: db.saveWifi(value) });
+});
+app.delete('/api/wifi', (_req, res) => { db.deleteWifi(); res.status(204).end(); });
+
 app.use('/api/rooms', require('./rooms'));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

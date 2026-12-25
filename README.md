@@ -44,6 +44,11 @@ Then ask each other questions. Tap **Vote** to accuse someone, or **I'm the spy*
 
 The host picks the words (Christmas, General or both), the number of rounds and the drawing time. Players take turns: pick one of three words and draw it while the others type guesses. Faster guesses score more, and the drawer scores for every player who gets it. After the last round the highest score wins.
 
+## Guest Wi-Fi
+Choose **Guest Wi-Fi** on the main menu, type your Wi-Fi name and password, and tap **Save and show QR code**. It is saved for next time. Guests scan the code with their phone camera and tap **Join**.
+
+There is no login, so anyone who can open this app can see the saved password. Use a guest network if your router has one.
+
 ## Words
 The word list (5,823 words across 16 categories: 2,461 easy, 1,702 medium, 1,660 hard, including a Movies & Actors category) is in `server/words.json`, grouped by category and difficulty. Each category also has a `sound` list naming the words that work for **Make sounds**. To add words, append them to the right `easy` / `medium` / `hard` array (and to `sound` if you can clue it with a noise) and rebuild. The server refuses to start if a word appears twice anywhere, or if a `sound` word isn't in its category, so mistakes are caught immediately.
 

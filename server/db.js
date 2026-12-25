@@ -31,6 +31,13 @@ db.exec(`
     finished_at TEXT
   );
   CREATE INDEX IF NOT EXISTS games_group ON games(group_id, status);
+  CREATE TABLE IF NOT EXISTS wifi (
+    id INTEGER PRIMARY KEY CHECK (id = 1),  -- only one saved network
+    ssid TEXT NOT NULL,
+    password TEXT NOT NULL DEFAULT '',      -- '' = open network
+    hidden INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
 
 const POINTS = { easy: 1, medium: 2, hard: 5 };
@@ -60,7 +67,13 @@ const GROUP_SELECT = `
   FROM groups g
   LEFT JOIN games a ON a.id = (SELECT id FROM games y WHERE y.group_id = g.id AND y.status = 'playing' ORDER BY y.updated_at DESC, y.id DESC LIMIT 1)`;
 
+const wifiRow = w => w ? { ssid: w.ssid, password: w.password, hidden: !!w.hidden } : null;
+
 const q = {
+  getWifi: db.prepare(`SELECT * FROM wifi WHERE id = 1`),
+  saveWifi: db.prepare(`INSERT INTO wifi (id, ssid, password, hidden) VALUES (1, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET ssid = excluded.ssid, password = excluded.password, hidden = excluded.hidden, updated_at = datetime('now')`),
+  deleteWifi: db.prepare(`DELETE FROM wifi`),
   listGroups: db.prepare(`${GROUP_SELECT} ORDER BY COALESCE(a.updated_at, last_played_at, g.updated_at) DESC, g.id DESC`),
   getGroup: db.prepare(`${GROUP_SELECT} WHERE g.id = ?`),
   insertGroup: db.prepare(`INSERT INTO groups (name, players, turn_minutes) VALUES (?, ?, ?)`),
@@ -76,6 +89,12 @@ const q = {
 };
 
 module.exports = {
+  getWifi: () => wifiRow(q.getWifi.get()),
+  saveWifi: ({ ssid, password, hidden }) => {
+    q.saveWifi.run(ssid, password, hidden ? 1 : 0);
+    return wifiRow(q.getWifi.get());
+  },
+  deleteWifi: () => { q.deleteWifi.run(); },
   listGroups: () => q.listGroups.all().map(groupRow),
   getGroup: id => groupRow(q.getGroup.get(id)),
   createGroup: ({ name, players, turnMinutes }) => {

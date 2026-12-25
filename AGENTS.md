@@ -1,10 +1,10 @@
 # Agent guide — Game Night
 
 ## Product goal
-Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, **Blend In**, a hidden-spy game, and **Doodle Night**, a draw-and-guess game.
+Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, **Blend In**, a hidden-spy game, and **Doodle Night**, a draw-and-guess game. The menu also has **Guest Wi-Fi**, a tool rather than a game.
 
 ## Game menu
-- `src/main.jsx` is the shell: header and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is Word Party, `src/BlendIn.jsx` is Blend In, and `src/Doodle.jsx` (with `src/DoodleCanvas.jsx`) is Doodle Night. `src/shared.js` (`api`, `safeFetch`, `formatTime`, `nextName`, wake lock, leave warning, polling, alarm, `joinUrl`, `openStream`) and `src/ui.jsx` (`HoldCard`, `TimeUp`, `QrCode`) hold shared code. A `?join=CODE` link skips the menu and opens `src/JoinRoom.jsx`; a `?doodle=CODE` link opens Doodle Night.
+- `src/main.jsx` is the shell: header and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is Word Party, `src/BlendIn.jsx` is Blend In, and `src/Doodle.jsx` (with `src/DoodleCanvas.jsx`) is Doodle Night. `src/shared.js` (`api`, `safeFetch`, `formatTime`, `nextName`, wake lock, leave warning, polling, alarm, `joinUrl`, `openStream`) and `src/ui.jsx` (`HoldCard`, `TimeUp`, `QrCode`) hold shared code. `src/Wifi.jsx` is Guest Wi-Fi: it has its own button under the game list and is not in `GAMES`. A `?join=CODE` link skips the menu and opens `src/JoinRoom.jsx`; a `?doodle=CODE` link opens Doodle Night.
 - To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
 - Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party and Blend In offer **← All games** on their setup and result screens only (Word Party sends any waiting save first). Doodle Night has it on its name screen, and **Leave** (asks first) returns to the menu.
 - Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
@@ -88,6 +88,13 @@ An original draw-and-guess game for 2–12 players, each on their own device (no
 - Drawing: 1000 × 750 sheet; ops `b` (begin), `p` (points), `u` (undo), `x` (clear; undo on an empty sheet brings it back). `seq` rises by one per batch. `applyOp` exists in both `server/doodle.js` and `src/DoodleCanvas.jsx`: keep them the same. No fill tool.
 - No full-screen `TimeUp` here (it would block the next turn on every device): one short beep at the reveal.
 
+## Guest Wi-Fi
+- Saves one network (name, password, hidden) on the server and shows a QR code that phone cameras read to join it. Saving again replaces it; **Delete** asks first.
+- WPA/WPA2/WPA3 passwords (8–63 printable ASCII characters, or 64 hex) and open networks. No WEP and no networks that need a username. Name: trimmed, 1–32 UTF-8 bytes. Bad input is rejected, never shortened.
+- The QR text is built in the client (`wifiText`): `WIFI:T:WPA|nopass;S:…;P:…;H:true;;` with `\ ; , : "` escaped.
+- The password is stored and returned as plain text (the QR code contains it anyway), and there is no login: anyone who can open the app can read or change it. Never log it or put it in a URL or `localStorage`. The app needs a login before it is ever put on the internet.
+- `QrCode` encodes text as UTF-8, so non-English names work.
+
 ## Timer and alarm
 Word Party and Blend In show a large countdown (amber at 30s, red at 10s) and, when time runs out, the full-screen `TimeUp` overlay with a Web Audio beep until **Stop** (auto-silent after 30s). Call `unlockAudio()` inside the tap that starts a clock, before any `await`, or iOS stays silent. "End turn" has no alarm.
 
@@ -152,6 +159,7 @@ Word Party and Blend In show a large countdown (amber at 30s, red at 10s) and, w
 - `GET /api/groups/:id/leaderboard`: `{ games, players: [{ name, games, wins, points, guessed, skipped, best, rank }] }`.
 - `POST /api/groups/:id/games` with `{ players, turnMinutes }`: start a game (drops any other unfinished game of the group).
 - `GET /api/games/:id`, `PUT /api/games/:id` with `{ logs, played, status: 'playing' | 'finished' }`, `DELETE /api/games/:id`.
+- `GET /api/wifi` → `{ network: { ssid, password, hidden } | null }`, `PUT /api/wifi` with `{ ssid, password, hidden }` (400 `{ error }`), `DELETE /api/wifi` (204).
 - Request bodies are validated and normalised on the server; unknown `/api/*` routes return JSON 404. Blend In's room routes are listed under "QR rooms".
 
 ## Word list
@@ -200,6 +208,7 @@ CREATE statement does not change an existing database, so a new column needs an 
 in `server/db.js`, guarded by a `PRAGMA table_info` check.
 - `groups(id, name, players JSON, turn_minutes, created_at, updated_at)`
 - `games(id, group_id → groups ON DELETE CASCADE, status 'playing'|'finished', players JSON, turn_minutes, logs JSON, played JSON, started_at, updated_at, finished_at)`
+- `wifi(id = 1, ssid, password, hidden, updated_at)`: at most one row.
 A game keeps its own copy of the line-up, so renaming a group's players later does not break old logs (log keys are indexes into the game's own `players`). To back up, copy `data/word-party.db` while the container is stopped (WAL mode also writes `-wal`/`-shm` files).
 
 ## Quality checks

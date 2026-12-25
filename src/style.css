@@ -308,3 +308,17 @@ button{font-family:inherit}
 .dd-remove{border:0;background:none;font-size:22px;color:#5a6572;width:44px;height:44px;cursor:pointer}
 @media(min-width:900px){.dd-body{grid-template-columns:minmax(0,1fr) 300px}.dd-canvas{max-width:calc((var(--vvh,100vh) - 330px) * 1.333);min-width:360px}}
 @media(max-width:600px){.dd-head{justify-content:space-between}.dd-word{order:3;flex-basis:100%}.dd-word .dd-blanks{letter-spacing:0;font-size:20px}}
+
+/* ---- Guest Wi-Fi ---- */
+.wifi-entry{width:100%;margin-top:24px}
+.wifi-form label{display:block;font-weight:700;font-size:15px;margin-top:18px}
+.wifi-form .player-input{margin-top:6px}
+.wifi-form small{display:block;color:#5a6572;font-size:13px;margin-top:6px}
+.wifi-form .wifi-check{display:flex;align-items:center;gap:10px;min-height:44px}
+.wifi-check input{width:22px;height:22px}
+.wifi-name{text-align:center;font:700 22px 'Space Grotesk',system-ui,sans-serif;overflow-wrap:anywhere;margin:8px 0}
+.wifi-center{text-align:center}
+.wifi-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.wifi-actions .secondary,.wifi-form .secondary{justify-content:center}
+.wifi-form .secondary{width:100%;margin-top:10px}
+.wifi-form .primary{justify-content:center}

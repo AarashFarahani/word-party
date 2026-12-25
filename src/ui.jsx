@@ -53,16 +53,17 @@ export function TimeUp({ detail, onDone }) {
   </div>;
 }
 
-export function QrCode({ url }) {
+export function QrCode({ url, label = 'QR code to join' }) {
   const { size, path } = useMemo(() => {
     const qr = qrcode(0, 'M');
-    qr.addData(url); qr.make();
+    // The library keeps one byte per character, so hand it UTF-8 bytes or non-English text is garbled.
+    qr.addData(String.fromCharCode(...new TextEncoder().encode(url))); qr.make();
     const n = qr.getModuleCount();
     let d = '';
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`;
     return { size: n + 8, path: d };
   }, [url]);
-  return <svg className="bi-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code to join" shapeRendering="crispEdges">
+  return <svg className="bi-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
     <rect width={size} height={size} fill="#fff" /><path d={path} fill="#000" />
   </svg>;
 }
