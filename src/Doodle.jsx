@@ -52,12 +52,12 @@ export default function Doodle({ initialCode, onExit }) {
     <div className="eyebrow">{code ? `DOODLE NIGHT · ROOM ${code}` : 'DRAW AND GUESS'}</div>
     <h1 className="ready-title">{code ? 'Your name?' : 'Doodle Night'}</h1>
     {!code && <p className="intro dd-intro">One player draws. Everyone else guesses. Each player uses their own phone or tablet.</p>}
+    {!code && saved.code && <button type="button" className="primary start" onClick={() => enter(saved)}>Go back to room {saved.code} <span>→</span></button>}
     <form onSubmit={submit}>
       <div className="player-input group-name"><input aria-label="Your name" placeholder="Your name" value={name} maxLength="24" onChange={e => setName(e.target.value)} /></div>
       {message && <p className="error" role="alert">{message}</p>}
-      <button type="submit" className="primary start" disabled={!name.trim() || busy}>{code ? 'Join' : 'Make room'} <span>→</span></button>
+      <button type="submit" className={!code && saved.code ? 'secondary bi-hold' : 'primary start'} disabled={!name.trim() || busy}>{code ? 'Join' : 'Make room'} <span>→</span></button>
     </form>
-    {!code && saved.code && <button type="button" className="text-button centered" onClick={() => enter(saved)}>Go back to room {saved.code}</button>}
   </section>;
 }
 
@@ -216,7 +216,7 @@ function Room({ me, onOut, onExit }) {
   </section>;
   if (!state) return <section className="panel ready bi-center">
     <h1 className="ready-title">Joining…</h1>{offline}
-    <button type="button" className="text-button centered" onClick={() => { onOut(''); onExit(); }}>← All games</button>
+    <button type="button" className="text-button centered" onClick={onExit}>← All games</button>
   </section>;
 
   const { status, players, settings } = state;

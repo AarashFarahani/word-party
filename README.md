@@ -39,6 +39,8 @@ Choose how to deal:
 
 Then ask each other questions. Tap **Vote** to accuse someone, or **I'm the spy** to guess the word. The spy wins by not being caught or by guessing right (2 points); otherwise everyone else gets 1 point. When time runs out, an alarm sounds and there is one last vote.
 
+Refreshing the page keeps the game: you come back to the same screen. A running clock keeps counting. QR rooms and Doodle Night rooms live on the server, so restarting the server closes them.
+
 ## How to play Doodle Night
 2–12 players, each on their own phone or tablet on the same Wi-Fi. One player makes a room and the others scan the QR code.
 

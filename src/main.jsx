@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
@@ -22,21 +22,29 @@ const GAMES = [
   { id: 'doodle', name: 'Doodle Night', icon: '🎨', detail: 'Draw and guess.', players: '2–12 players', Component: Doodle }
 ];
 
+// The open game, kept for this tab only: a refresh returns to it, a new visit starts at the menu.
+const OPEN_KEY = 'game-night:open';
+const lastGame = () => { try { const id = sessionStorage.getItem(OPEN_KEY); return GAMES.some(g => g.id === id) ? id : null; } catch { return null; } };
+
 function App() {
-  const [gameId, setGameId] = useState(null);     // null = the game menu, which is where every visit starts
+  const [gameId, setGameId] = useState(lastGame);     // null = the game menu
+  const resumed = useRef(!!gameId);                   // true until the menu is shown: the game restores itself
   const [joinCode, setJoinCode] = useState(() => new URLSearchParams(window.location.search).get('join')?.toUpperCase() || null);   // set by a scanned QR code
   const [doodleCode, setDoodleCode] = useState(() => new URLSearchParams(window.location.search).get('doodle')?.toUpperCase() || null);   // a Doodle Night room link
   const game = GAMES.find(g => g.id === gameId);
-  useEffect(() => { window.scrollTo(0, 0); }, [gameId]);
-  const toMenu = () => { window.history.replaceState(null, '', window.location.pathname); setDoodleCode(null); setGameId(null); };
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    try { gameId ? sessionStorage.setItem(OPEN_KEY, gameId) : sessionStorage.removeItem(OPEN_KEY); } catch { /* storage unavailable */ }
+  }, [gameId]);
+  const toMenu = () => { window.history.replaceState(null, '', window.location.pathname); resumed.current = false; setDoodleCode(null); setGameId(null); };
 
   return <main className="shell">
     <header className="topbar"><div className="brand-mark">G</div><div className="brand">GAME NIGHT</div></header>
 
-    {joinCode ? <JoinRoom code={joinCode} onLeave={() => { window.history.replaceState(null, '', window.location.pathname); setJoinCode(null); }} />
+    {joinCode ? <JoinRoom code={joinCode} onLeave={() => { toMenu(); setJoinCode(null); }} />
     : doodleCode ? <Doodle initialCode={doodleCode} onExit={toMenu} />
     : gameId === 'wifi' ? <Wifi onExit={toMenu} />
-    : game ? <game.Component onExit={toMenu} /> : <section className="panel menu">
+    : game ? <game.Component onExit={toMenu} resume={resumed.current} /> : <section className="panel menu">
       <h1>Pick a game</h1>
       <div className="game-list">{GAMES.map(g => <button key={g.id} type="button" className="game-card" onClick={() => setGameId(g.id)}>
         <span className="game-icon" aria-hidden="true">{g.icon}</span>

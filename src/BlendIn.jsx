@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import WORDS from '../server/blend-words.json';
-import { api, formatTime, joinUrl, nextName, unlockAudio, useLeaveWarning, usePoll, useWakeLock } from './shared.js';
+import { api, formatTime, joinUrl, nextName, unlockAudio, usePoll, useWakeLock } from './shared.js';
 import { HoldCard, QrCode, TimeUp } from './ui.jsx';
 
 const ROUND_MS = 7 * 60 * 1000;
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
-const STORAGE_KEY = 'blend-in:v1';     // names, scores, used words, chosen way to deal. Never the current round.
-const HOST_KEY = 'blend-in:host';      // the QR room this device is hosting, so a refresh can return to it
+const STORAGE_KEY = 'blend-in:v1';     // names, scores, used words, chosen way to deal
+const HOST_KEY = 'blend-in:host';      // the QR room this device is hosting, so a refresh can return to it. Never the spy or word.
+const ROUND_KEY = 'blend-in:round';    // the pass-the-device round in progress, so a refresh can carry on
+const PHASES = ['deal', 'ready', 'round', 'peek', 'accuse', 'claim', 'caught', 'guess', 'timeup', 'result'];
 const ALL_WORDS = Object.entries(WORDS).flatMap(([category, list]) => list.map(word => ({ word, category })));
 
 const read = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
@@ -17,6 +19,23 @@ const saveStore = patch => write(STORAGE_KEY, { ...loadStore(), ...patch });
 const usedWords = () => { const u = loadStore().used; return Array.isArray(u) ? u : []; };
 const randomInt = n => Math.floor(Math.random() * n);
 const scoreKey = name => name.trim().toLowerCase();
+const timeLeft = s => Math.max(0, Math.min(ROUND_MS, Number(s.deadline ? s.deadline - Date.now() : s.remaining ?? ROUND_MS) || 0));
+const seats = (list, count) => Array.isArray(list) ? list.filter(i => Number.isInteger(i) && i >= 0 && i < count) : [];
+
+// The saved pass-the-device round, or null. Anything that doesn't make sense is thrown away.
+function loadRound() {
+  const saved = read(ROUND_KEY);
+  const r = saved.round;
+  const names = r?.players;
+  const seat = i => Number.isInteger(i) && i >= 0 && i < names.length;
+  const ok = PHASES.includes(saved.phase)
+    && Array.isArray(names) && names.length >= MIN_PLAYERS && names.length <= MAX_PLAYERS && names.every(n => typeof n === 'string')
+    && seat(r.spy) && seat(r.starter)
+    && typeof r.id === 'string' && typeof r.word === 'string' && !!r.word && typeof r.category === 'string'
+    && (saved.phase !== 'result' || ['spy', 'group'].includes(saved.result?.winner));
+  if (!ok) { write(ROUND_KEY, null); return null; }
+  return saved;
+}
 
 // Pass mode: "Pass to Sam" first, then the card, so the previous player never sees the next one's secret.
 function PassCard({ name, text, doneLabel, onDone }) {
@@ -42,7 +61,7 @@ function PlayerGrid({ players, selected, onPick, disabled = () => false }) {
   </div>)}</div>;
 }
 
-export default function BlendIn({ onExit }) {
+export default function BlendIn({ onExit, resume: reopened }) {   // reopened: the page was refreshed during this game
   const [mode, setMode] = useState(() => loadStore().mode === 'qr' ? 'qr' : 'pass');
   const [players, setPlayers] = useState(() => {
     const saved = loadStore().players;
@@ -71,13 +90,15 @@ export default function BlendIn({ onExit }) {
   const [address, setAddress] = useState(() => loadStore().address || '');
   const [hostName, setHostName] = useState('');
   const [offline, setOffline] = useState(false);
+  // Loading the hosted room again after a refresh.
+  const [restoring, setRestoring] = useState(() => { const s = read(HOST_KEY); return !!reopened && loadStore().mode === 'qr' && !!s.code && !s.left; });
+  const [muted, setMuted] = useState(false);         // a restored clock: browsers need a tap before any sound
   const deadlineRef = useRef(0);
   const remainingRef = useRef(ROUND_MS);
   const scoredRef = useRef(false);
 
   const qr = mode === 'qr';
   useWakeLock(phase !== 'setup' && phase !== 'result');
-  useLeaveWarning(!qr && phase !== 'setup' && phase !== 'result');   // a pass-the-device round is lost on refresh
   useEffect(() => { window.scrollTo(0, 0); }, [phase, dealIndex, peekFor]);
 
   function outOfTime() {
@@ -99,12 +120,25 @@ export default function BlendIn({ onExit }) {
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [phase]);
 
-  // Remember the hosted room and the clock, so a refresh can carry on.
+  // Remember the round and the clock, so a refresh can carry on. Nothing is cleared here: see the places that leave.
   useEffect(() => {
-    if (!room) return;
     const clock = phase === 'round' ? { deadline: deadlineRef.current } : { remaining: remainingRef.current };
-    write(HOST_KEY, { ...room, ...clock, accusedBy });
-  }, [room, phase, accusedBy]);
+    if (qr) { if (room) write(HOST_KEY, { ...room, ...clock, accusedBy, roundNo: round?.no, phase, route, returnTo }); }
+    else if (phase !== 'setup' && round) write(ROUND_KEY, { phase, round, dealIndex, accusedBy, route, returnTo, result, ...clock });
+  }, [room, phase, round, dealIndex, accusedBy, route, returnTo, result]);
+
+  // After a refresh, go straight back to where the game was.
+  useLayoutEffect(() => {
+    if (restoring) resumeRoom().then(() => setRestoring(false));
+    else if (reopened && !qr) { const saved = loadRound(); if (saved) restoreRound(saved); }
+  }, []);
+
+  useEffect(() => {
+    if (!muted) return;
+    const tap = () => { unlockAudio(); setMuted(false); };
+    document.addEventListener('pointerdown', tap);
+    return () => document.removeEventListener('pointerdown', tap);
+  }, [muted]);
 
   usePoll(async () => {
     try {
@@ -147,7 +181,7 @@ export default function BlendIn({ onExit }) {
     const { word, category } = pool[randomInt(pool.length)];
     markUsed(word);
     resetRoundState();
-    setRound({ players: names, word, category, spy: randomInt(names.length), starter: randomInt(names.length) });
+    setRound({ id: `${Date.now().toString(36)}-${randomInt(1e6)}`, players: names, word, category, spy: randomInt(names.length), starter: randomInt(names.length) });
     setPhase('deal');
   }
 
@@ -155,6 +189,8 @@ export default function BlendIn({ onExit }) {
     const names = players.map(p => p.trim()).filter(Boolean);
     if (names.length < MIN_PLAYERS) { setMessage(`Add at least ${MIN_PLAYERS} players.`); return; }
     if (new Set(names.map(scoreKey)).size !== names.length) { setMessage('Use a different name for each player.'); return; }
+    const saved = loadRound();
+    if (saved && saved.phase !== 'result' && !window.confirm('Start over? The saved round will be lost.')) return;
     setPlayers(names); saveStore({ players: names }); deal(names);
   }
 
@@ -173,6 +209,31 @@ export default function BlendIn({ onExit }) {
     setPhase('ready');
   });
 
+  // Puts the clock and used votes back. A running clock kept running while the page was away.
+  function restoreClock(saved) {
+    remainingRef.current = timeLeft(saved);
+    deadlineRef.current = Date.now() + remainingRef.current;
+    setSeconds(Math.ceil(remainingRef.current / 1000));
+    setRoute(saved.route === 'caught' ? 'caught' : 'early');
+    setReturnTo(saved.returnTo === 'timeup' ? 'timeup' : 'round');
+  }
+
+  function restoreRound(saved) {
+    const { round: r, phase: was } = saved;
+    resetRoundState();
+    restoreClock(saved);
+    setRound(r);
+    setDealIndex(Math.max(0, Math.min(r.players.length - 1, Number(saved.dealIndex) || 0)));
+    setAccusedBy(seats(saved.accusedBy, r.players.length));
+    if (was === 'result') {
+      award(r.id, r.players, r.spy, saved.result.winner);
+      scoredRef.current = true;
+      setResult({ winner: saved.result.winner, spy: r.spy, word: r.word });
+    }
+    if (was === 'round') setMuted(true);
+    setPhase(was);
+  }
+
   const resumeRoom = () => attempt(async () => {
     const saved = read(HOST_KEY);
     let view;
@@ -181,13 +242,26 @@ export default function BlendIn({ onExit }) {
     resetRoundState();
     setRoom({ code: saved.code, hostKey: saved.hostKey, playerKey: saved.playerKey, playerId: saved.playerId });
     setMembers(view.players);
-    if (view.status !== 'playing') { setPhase('lobby'); return; }
-    setRound({ ...view.round, no: view.roundNo });
-    setAccusedBy(saved.accusedBy || []);
-    remainingRef.current = Math.max(0, saved.deadline ? saved.deadline - Date.now() : saved.remaining ?? ROUND_MS);
-    setSeconds(Math.ceil(remainingRef.current / 1000));
-    if (view.round.spy !== undefined) { setRoute('caught'); setPhase('caught'); }
-    else setPhase(remainingRef.current ? 'ready' : 'timeup');
+    if (view.status === 'lobby' || (view.status === 'over' && saved.phase === 'lobby')) { setPhase('lobby'); return; }
+    const r = { ...view.round, no: view.roundNo };
+    setRound(r);
+    if (view.status === 'over') {
+      award(`${saved.code}:${r.no}`, r.players, r.spy, r.winner);
+      scoredRef.current = true;
+      setResult({ winner: r.winner, spy: r.spy, word: r.word });
+      setPhase('result');
+      return;
+    }
+    // A round is running. What was saved counts only if it is about this round.
+    if (saved.roundNo !== view.roundNo) { setPhase('ready'); return; }
+    restoreClock(saved);
+    setAccusedBy(seats(saved.accusedBy, r.players.length));
+    // Trust the saved screen, not "revealed": a vote reveals before it knows whether it was right.
+    let next = ['ready', 'round', 'accuse', 'claim', 'caught', 'guess', 'timeup'].includes(saved.phase) ? saved.phase : 'ready';
+    if ((next === 'caught' || next === 'guess') && r.spy === undefined) next = 'ready';
+    if (next === 'ready' && !timeLeft(saved)) next = 'timeup';
+    if (next === 'round') setMuted(true);
+    setPhase(next);
   });
 
   const closeRoom = () => {
@@ -238,17 +312,24 @@ export default function BlendIn({ onExit }) {
   }
 
   // Spy win: 2 points to the spy. Group win: 1 point to everyone else.
+  // The round's id is saved with the scores, so a refresh can never count a round twice.
+  function award(id, names, spy, winner) {
+    const store = loadStore();
+    if (store.lastScored === id) return;
+    const next = { ...store.scores };
+    names.forEach((name, i) => {
+      const pts = winner === 'spy' ? (i === spy ? 2 : 0) : (i === spy ? 0 : 1);
+      next[scoreKey(name)] = (next[scoreKey(name)] || 0) + pts;
+    });
+    saveStore({ scores: next, lastScored: id }); setScores(next);
+  }
+
   async function settle(winner) {
     if (scoredRef.current) return;
     const secret = qr ? await api(`rooms/${room.code}/finish`, { method: 'POST', key: room.hostKey, body: { roundNo: round.no, winner } }) : { spy: round.spy, word: round.word };
     scoredRef.current = true;
     markUsed(secret.word);
-    const next = { ...loadStore().scores };
-    round.players.forEach((name, i) => {
-      const pts = winner === 'spy' ? (i === secret.spy ? 2 : 0) : (i === secret.spy ? 0 : 1);
-      next[scoreKey(name)] = (next[scoreKey(name)] || 0) + pts;
-    });
-    saveStore({ scores: next }); setScores(next);
+    award(qr ? `${room.code}:${round.no}` : round.id, round.players, secret.spy, winner);
     setRound(r => ({ ...r, ...secret }));
     setResult({ winner, ...secret }); setPhase('result');
   }
@@ -270,7 +351,7 @@ export default function BlendIn({ onExit }) {
 
   function cancelRound() {
     if (!window.confirm('End this round? Nobody scores.')) return;
-    if (!qr) { setRound(null); setPhase('setup'); return; }
+    if (!qr) { write(ROUND_KEY, null); setRound(null); setPhase('setup'); return; }
     attempt(async () => {
       const secret = await api(`rooms/${room.code}/finish`, { method: 'POST', key: room.hostKey, body: { roundNo: round.no, winner: null } });
       markUsed(secret.word);
@@ -283,6 +364,17 @@ export default function BlendIn({ onExit }) {
     if (!qr) return;
     setHostCard(null);
     showHostCard();
+  }
+
+  // Leaving from the result screen: this round is done, so a refresh must not bring it back.
+  function changePlayers() {
+    if (!qr) write(ROUND_KEY, null);
+    setMessage(''); setRound(null); setPhase(qr ? 'lobby' : 'setup');
+  }
+  function leaveResult() {
+    if (qr) write(HOST_KEY, { ...read(HOST_KEY), left: true });
+    else write(ROUND_KEY, null);
+    onExit();
   }
 
   function resetScores() {
@@ -298,7 +390,13 @@ export default function BlendIn({ onExit }) {
   const claimButton = from => <button type="button" className="secondary" onClick={() => { setReturnTo(from); if (from === 'round') pauseTo('claim'); else { setConfirming(false); setPhase('claim'); } }}>I’m the spy <span aria-hidden="true">🕵️</span></button>;
 
   function screen() {
+    if (restoring) return <section className="panel ready bi-center">
+      <h1 className="ready-title">Loading…</h1>
+      <button type="button" className="text-button centered" onClick={onExit}>← All games</button>
+    </section>;
+
     if (phase === 'setup') {
+      const saved = !qr && loadRound();
       const scored = players.map(p => p.trim()).filter(p => scores[scoreKey(p)] !== undefined);
       return <section className="panel setup">
         <button type="button" className="back-link" onClick={onExit}>← All games</button>
@@ -316,7 +414,8 @@ export default function BlendIn({ onExit }) {
           <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onFocus={e => e.target.select()} onChange={e => setPlayers(list => list.map((n, k) => k === i ? e.target.value : n))} placeholder={`Player ${i + 1}`}/>{players.length > MIN_PLAYERS && <button type="button" className="remove" onClick={() => setPlayers(list => list.filter((_, k) => k !== i))} aria-label={`Remove ${p}`}>×</button>}</div>)}</div>
           <button type="button" className="add-player" onClick={() => setPlayers(list => [...list, nextName(list)])} disabled={players.length >= MAX_PLAYERS}>＋ Add player</button>
           {error}
-          <button type="button" className="primary start" onClick={startPass}>Start <span>→</span></button>
+          {saved && <button type="button" className="primary start" onClick={() => restoreRound(saved)}>Go back to round <span>→</span></button>}
+          <button type="button" className={saved ? 'secondary bi-hold' : 'primary start'} onClick={startPass}>{saved ? 'New round' : 'Start'} <span>→</span></button>
           {scored.length > 0 && <p className="fine-print">{scored.map(p => `${p} ${scores[scoreKey(p)]}`).join(' · ')} · <button type="button" className="text-button" onClick={resetScores}>Reset scores</button></p>}
         </>}
       </section>;
@@ -363,6 +462,7 @@ export default function BlendIn({ onExit }) {
 
     if (phase === 'round') return <section className="panel game-panel bi-center">
       <span className="category-chip">{round.category}</span>
+      {muted && <p className="intro bi-hint">Tap the screen to turn the sound on.</p>}
       <div className={`bi-clock ${seconds <= 10 ? 'urgent' : seconds <= 30 ? 'warn' : ''}`} role="timer" aria-label="Time left">{formatTime(seconds)}</div>
       <div className="progress"><div style={{ width: `${(seconds * 1000 / ROUND_MS) * 100}%` }}/></div>
       <p className="intro bi-asks">{round.players[round.starter]} asks first</p>
@@ -418,7 +518,7 @@ export default function BlendIn({ onExit }) {
         <button type="button" className="secondary" disabled={busy} onClick={() => finishRound('spy')}>We don’t agree <span>✕</span></button>
         {claimButton('timeup')}
       </div>
-      {error}
+      {error}{endButton}
     </section>;
 
     if (phase === 'claim') return <section className="panel ready bi-center">
@@ -463,8 +563,8 @@ export default function BlendIn({ onExit }) {
       {error}
       <div className="result-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => qr ? startQrRound() : deal(round.players)}>Play again <span>↻</span></button>
-        <button type="button" className="secondary" onClick={() => { setMessage(''); setRound(null); setPhase(qr ? 'lobby' : 'setup'); }}>Change players</button>
-        <button type="button" className="text-button centered" onClick={onExit}>← All games</button>
+        <button type="button" className="secondary" onClick={changePlayers}>Change players</button>
+        <button type="button" className="text-button centered" onClick={leaveResult}>← All games</button>
       </div>
     </section>;
   }

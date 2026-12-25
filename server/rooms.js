@@ -67,7 +67,7 @@ router.get('/:code', auth, (req, res) => {
   const { room } = req;
   const { round, status } = room;
   const over = status === 'over';
-  const shown = round && (round.revealed || over) ? { spy: round.spy, word: round.word } : {};
+  const shown = round && (round.revealed || over) ? { spy: round.spy, word: round.word, winner: round.winner } : {};
   if (req.isHost) {
     return res.json({
       status, roundNo: room.roundNo,

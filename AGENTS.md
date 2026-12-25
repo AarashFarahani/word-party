@@ -4,9 +4,9 @@
 Build and maintain a friendly, local collection of pass-and-play party games. The app is called **Game Night**. Its games are **Word Party**, where players help others guess meaningful words, **Blend In**, a hidden-spy game, and **Doodle Night**, a draw-and-guess game. The menu also has **Guest Wi-Fi**, a tool rather than a game.
 
 ## Game menu
-- `src/main.jsx` is the shell: header and the game menu, which is where every visit (and every page refresh) starts. `src/WordParty.jsx` is Word Party, `src/BlendIn.jsx` is Blend In, and `src/Doodle.jsx` (with `src/DoodleCanvas.jsx`) is Doodle Night. `src/shared.js` (`api`, `safeFetch`, `formatTime`, `nextName`, wake lock, leave warning, polling, alarm, `joinUrl`, `openStream`) and `src/ui.jsx` (`HoldCard`, `TimeUp`, `QrCode`) hold shared code. `src/Wifi.jsx` is Guest Wi-Fi: it has its own button under the game list and is not in `GAMES`. A `?join=CODE` link skips the menu and opens `src/JoinRoom.jsx`; a `?doodle=CODE` link opens Doodle Night.
+- `src/main.jsx` is the shell: header and the game menu, which is where every new visit starts. A page refresh reopens the game that was open (`game-night:open` in `sessionStorage`; the game gets a `resume` prop and restores itself). `src/WordParty.jsx` is Word Party, `src/BlendIn.jsx` is Blend In, and `src/Doodle.jsx` (with `src/DoodleCanvas.jsx`) is Doodle Night. `src/shared.js` (`api`, `safeFetch`, `formatTime`, `nextName`, wake lock, leave warning, polling, alarm, `joinUrl`, `openStream`) and `src/ui.jsx` (`HoldCard`, `TimeUp`, `QrCode`) hold shared code. `src/Wifi.jsx` is Guest Wi-Fi: it has its own button under the game list and is not in `GAMES`. A `?join=CODE` link skips the menu and opens `src/JoinRoom.jsx`; a `?doodle=CODE` link opens Doodle Night.
 - To add a game, write its component and add an entry to `GAMES` in `src/main.jsx`. The component receives `onExit` to return to the menu.
-- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party and Blend In offer **← All games** on their setup and result screens only (Word Party sends any waiting save first). Doodle Night has it on its name screen, and **Leave** (asks first) returns to the menu.
+- Leaving a game unmounts it, so offer the way back only where nothing unsaved would be lost. Word Party and Blend In offer **← All games** on their setup and result screens only (Word Party sends any waiting save first; Blend In forgets the finished pass-the-device round, and a QR room stays available). Doodle Night has it on its name screen, and **Leave** (asks first) returns to the menu.
 - Game Night was formerly named Word Party. The folder, repository, Compose service and container, `/word-party/` route, database filename and `localStorage` key keep the `word-party` name on purpose: renaming them would break links or hide saved data.
 - "Core rules", "Saved groups and leaderboard", "API", "Word list" and "Database" below describe Word Party. "Timer and alarm" applies to Word Party and Blend In; "UX requirements" applies to all games.
 
@@ -54,12 +54,13 @@ An original hidden-spy game: keep its name and word list our own, and do not cop
 - Words are in `server/blend-words.json` (`{ "Category": [words] }`, about 500, at least 300, imported by both client and server). Each must be an easy, everyday word, unique, at most 22 characters, never "Spy". The category shows on the shared screen, never on the card. Used words are not repeated until all are used.
 - **Two ways to deal**, chosen on the setup screen: **Share this device** (all in the browser) and **Scan QR code** (each phone shows its own card).
 - **Card privacy:** the word is in the page only while the button is held (`HoldCard` in `src/ui.jsx`). `Spy` and other words must look and behave the same; add no spy-only cue. Pass mode shows "Pass to <name>" first.
-- Rounds are 7 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it.
+- Rounds are 7 minutes (`ROUND_MS`), run from a deadline that only counts down on the round screen. Voting, checking a card and claiming to be the spy pause it. A refresh does not stop a running clock; paused screens stay paused.
+- A refresh returns to the same screen. A vote, card check or claim in progress starts over (used votes are kept). A round is never scored twice (`lastScored`). **End round** is also on the time-up screen.
 - **Vote:** each player may call one per round. If everyone else agrees (second tap), a non-spy means the spy wins; a caught spy guesses.
 - The spy may reveal themselves at any time. To guess, the spy says it aloud, then **Show word** and **Right** / **Wrong**. Only the self-reveal route offers "Mistake? End round", until Show word. Never tell the table that a claimant is not the spy.
 - At time up there is one last vote; no agreement means the spy wins.
 - Spy win: 2 points to the spy. Group win: 1 point to each other player. Cancelled rounds score nothing.
-- `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address), `blend-in:host` (QR room code, keys, clock, used votes, so a refresh can resume), `blend-in:join` (a phone's room code, key and name). A pass-the-device round is never stored, so the browser asks before a refresh closes it.
+- `localStorage`: `blend-in:v1` (names, scores, used words, dealing mode, this computer's address, `lastScored`), `blend-in:round` (the pass-the-device round, including the spy and word in plain text; never shown until a card is held), `blend-in:host` (QR room code, keys, screen, clock, used votes; never the spy or word), `blend-in:join` (a phone's room code, key and name). On a new visit, setup offers **Go back to round**, and **New round** asks first.
 - A host who also plays can see their card with **My card**, before and during the round.
 
 ### QR rooms
@@ -67,12 +68,12 @@ An original hidden-spy game: keep its name and word list our own, and do not cop
 - `POST api/rooms` → `{ code, hostKey }`. `POST api/rooms/:code/players { name }` → `{ id, key, name }` (409 name taken or full).
 - `GET api/rooms/:code`: the caller's own view. A player gets only their card; the host gets no spy or word until reveal or finish.
 - Host only: `POST .../round { exclude }`, `.../reveal { roundNo }`, `.../finish { roundNo, winner }` (`winner: null` cancels). `DELETE .../players/:id` (that player at any time; the host not mid-round), `DELETE api/rooms/:code`.
-- Players who join mid-round play from the next one. Removing someone asks first. With a saved room, setup offers **Go back to room** first; **New QR code** closes the old room.
+- Players who join mid-round play from the next one. Removing someone asks first. With a saved room, a refresh returns to it by itself; on a new visit setup offers **Go back to room** first; **New QR code** closes the old room.
 - The join link is `?join=CODE` on the page's own address; `main.jsx` then shows `src/JoinRoom.jsx`. On `localhost` the host is asked for the computer's Wi-Fi address. Screens poll every 2 seconds. The QR is drawn with `qrcode-generator`.
 
 ## Doodle Night
 An original draw-and-guess game for 2–12 players, each on their own device (no shared-screen mode). Keep its name, look and word list our own; copy no text, art or word list from a published game.
-- The creator joins as a player and is the host. Join link and QR: `?doodle=CODE`. `localStorage` `doodle:me` (`{ code, id, key, name }`) lets a refresh resume; `doodle:address` keeps the computer's Wi-Fi address.
+- The creator joins as a player and is the host. Join link and QR: `?doodle=CODE`. `localStorage` `doodle:me` (`{ code, id, key, name }`) lets a refresh resume (on a new visit the name screen offers **Go back to room** first); `doodle:address` keeps the computer's Wi-Fi address.
 - Host settings (lobby): words Christmas (default), General or Both; rounds 2/**3**/4/5; drawing seconds 60/**80**/100/120.
 - Each round every connected player draws once, in join order. The drawer picks 1 of 3 words within 15s, else one is picked at random. Reveal lasts 6s.
 - Blanks show the word's shape; up to `min(3, floor(letters / 3))` letters appear at 50%, 70% and 85% of the time.
