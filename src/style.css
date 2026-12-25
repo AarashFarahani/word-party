@@ -258,3 +258,53 @@ button{font-family:inherit}
 .bi-address .player-input{margin-top:6px}
 .bi-hint{margin:10px auto}
 @media(min-width:601px){.eyebrow,.section-heading span,.player-number,.timer span,.muted-label,.word-top,.turn-stats span,.stat-chip span,.next-head,.game-footer,.fine-print,.category-chip,.difficulty-tag,.difficulty strong,.time-option strong,.mode-card small,.player-pick small,.turn-recap small,.chip small,.leader-info small,.alltime-name small,.alltime-row.head>span,.review-card small,.group-main small,.howto,.error,.text-button{font-size:15px}}
+
+/* ---- Doodle Night ---- */
+.dd-intro{margin:12px auto}
+.dd-choices{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.dd-choices .chip{min-width:64px;justify-content:center}
+.dd-choices .chip:disabled{cursor:default}
+.dd-choices .chip:disabled:not(.selected){opacity:.55}
+.dd-xmas{position:relative;overflow:hidden}
+.dd-xmas::before{content:'';position:absolute;inset:0 0 auto;height:8px;background:repeating-linear-gradient(120deg,#b3342b 0 18px,#fff 18px 28px,#1f6b3a 28px 46px,#fff 46px 56px)}
+.shell:has(.dd-play){max-width:1180px}
+.dd-play{padding:clamp(14px,2.5vw,28px)}
+.dd-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dd-word{flex:1;min-width:180px;text-align:center}
+.dd-word small{display:block;font-size:13px;color:#5a6572}
+.dd-word h1{font:700 clamp(22px,4vw,36px)/1.2 'Space Grotesk',system-ui,sans-serif;margin:2px 0;overflow-wrap:anywhere}
+.dd-word .dd-blanks{white-space:pre-wrap;letter-spacing:2px}
+.dd-clock{font:700 clamp(34px,6vw,54px) 'Space Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.dd-clock.warn{color:#8f6208}
+.dd-clock.urgent{color:#b3271c}
+.dd-body{display:grid;gap:14px;margin-top:10px}
+.dd-main,.dd-side{min-width:0}
+.dd-canvas{display:block;width:100%;max-width:calc(var(--vvh,100vh) * .72);margin:auto;aspect-ratio:4/3;background:#fff;border:2px solid #d9d6cb;border-radius:12px}
+.dd-canvas.drawing{touch-action:none;cursor:crosshair;border-color:#17263a;-webkit-touch-callout:none}
+.dd-pick{display:grid;gap:8px;margin-bottom:10px}
+.dd-tools{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;margin-top:10px}
+.dd-tools>div{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.dd-color,.dd-tool{min-width:44px;height:44px;border-radius:10px;border:2px solid #cfccc0;cursor:pointer}
+.dd-color{color:#fff;font-weight:800;font-size:18px;text-shadow:0 0 3px #000}
+.dd-tool{background:#fff;color:#17263a;font-weight:700;font-size:15px;padding:0 14px;display:grid;place-items:center}
+.dd-tool i{display:block;border-radius:50%;background:#17263a}
+.dd-color[aria-pressed=true],.dd-tool[aria-pressed=true]{border-color:#17263a;box-shadow:0 0 0 2px #c08b20}
+.dd-chat{margin-top:4px;text-align:left}
+.dd-chat form{display:flex;gap:8px}
+.dd-chat .player-input{flex:1;min-width:0}
+.dd-chat .secondary{min-height:44px;padding:8px 18px}
+.dd-chat ul{list-style:none;margin:8px 0 0;padding:8px 10px;height:170px;overflow-y:auto;background:#eeece5;border-radius:12px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.dd-chat li.good{color:#1e6b3f;font-weight:700}
+.dd-chat li.note{color:#7a5510;font-weight:700}
+.dd-chat li.info{color:#5a6572}
+.dd-scores{list-style:none;margin:12px 0 0;padding:0;text-align:left}
+.dd-scores li{display:flex;align-items:center;gap:8px;min-height:44px;padding:2px 8px;border-bottom:1px solid #e9e7e0}
+.dd-scores li.got{background:#e8f4ea}
+.dd-scores b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+.dd-scores small{font-weight:500;color:#5a6572;font-size:13px}
+.dd-scores em{font-style:normal;font-weight:700;color:#1e6b3f}
+.dd-scores strong{font:700 18px 'Space Grotesk',system-ui,sans-serif}
+.dd-rank{width:22px;color:#7a5510;font-size:13px}
+.dd-remove{border:0;background:none;font-size:22px;color:#5a6572;width:44px;height:44px;cursor:pointer}
+@media(min-width:900px){.dd-body{grid-template-columns:minmax(0,1fr) 300px}.dd-canvas{max-width:calc((var(--vvh,100vh) - 330px) * 1.333);min-width:360px}}
+@media(max-width:600px){.dd-head{justify-content:space-between}.dd-word{order:3;flex-basis:100%}.dd-word .dd-blanks{letter-spacing:0;font-size:20px}}

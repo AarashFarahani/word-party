@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import qrcode from 'qrcode-generator';
+import React, { useEffect, useRef, useState } from 'react';
 import WORDS from '../server/blend-words.json';
-import { api, formatTime, nextName, unlockAudio, useLeaveWarning, usePoll, useWakeLock } from './shared.js';
-import { HoldCard, TimeUp } from './ui.jsx';
+import { api, formatTime, joinUrl, nextName, unlockAudio, useLeaveWarning, usePoll, useWakeLock } from './shared.js';
+import { HoldCard, QrCode, TimeUp } from './ui.jsx';
 
 const ROUND_MS = 8 * 60 * 1000;
 const MIN_PLAYERS = 3;
@@ -18,32 +17,6 @@ const saveStore = patch => write(STORAGE_KEY, { ...loadStore(), ...patch });
 const usedWords = () => { const u = loadStore().used; return Array.isArray(u) ? u : []; };
 const randomInt = n => Math.floor(Math.random() * n);
 const scoreKey = name => name.trim().toLowerCase();
-
-function QrCode({ url }) {
-  const { size, path } = useMemo(() => {
-    const qr = qrcode(0, 'M');
-    qr.addData(url); qr.make();
-    const n = qr.getModuleCount();
-    let d = '';
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`;
-    return { size: n + 8, path: d };
-  }, [url]);
-  return <svg className="bi-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code to join" shapeRendering="crispEdges">
-    <rect width={size} height={size} fill="#fff" /><path d={path} fill="#000" />
-  </svg>;
-}
-
-// Phones can't open "localhost", so in that case ask for this computer's network address.
-function joinUrl(code, address) {
-  const { protocol, hostname, port, pathname } = window.location;
-  let host = window.location.host;
-  if (['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
-    const typed = address.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-    if (!typed) return null;
-    host = typed.includes(':') || !port ? typed : `${typed}:${port}`;
-  }
-  return `${protocol}//${host}${pathname}?join=${code}`;
-}
 
 // Pass mode: "Pass to Sam" first, then the card, so the previous player never sees the next one's secret.
 function PassCard({ name, text, doneLabel, onDone }) {

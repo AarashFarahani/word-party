@@ -70,6 +70,9 @@ app.post('/api/word', express.json({ limit: '1mb' }), (req, res) => {
   const b = req.body || {};
   pickWord({ category: String(b.category || 'all'), difficulty: String(b.difficulty || 'easy'), mode: String(b.mode || ''), exclude: list(b.exclude) }, res);
 });
+// Doodle Night has its own, much smaller body limit, so it is mounted before the parser below.
+app.use('/api/doodle', require('./doodle'));
+
 // ---- Saved groups and leaderboard (SQLite) ----
 const MAX_PLAYERS = 12;
 const TURN_OPTIONS = [2, 3, 5, 7, 10, 15];

@@ -92,7 +92,7 @@ export function unlockAudio() {
   } catch { /* sound is optional */ }
 }
 
-function beep() {
+export function beep() {
   try {
     navigator.vibrate?.([250, 100, 250]);
     if (!audio) return;
@@ -120,4 +120,59 @@ export function stopAlarm() {
 export function startAlarm() {
   stopAlarm();
   for (let i = 0; i < 30; i++) alarmTimers.push(setTimeout(beep, i * 1000));
+}
+
+/* ---- Rooms ---- */
+export const isLocalHost = () => ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+
+// Phones can't open "localhost", so in that case ask for this computer's network address.
+export function joinUrl(code, address, param = 'join') {
+  const { protocol, port, pathname } = window.location;
+  let host = window.location.host;
+  if (isLocalHost()) {
+    const typed = address.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!typed) return null;
+    host = typed.includes(':') || !port ? typed : `${typed}:${port}`;
+  }
+  return `${protocol}//${host}${pathname}?${param}=${code}`;
+}
+
+// A live feed of server events. It uses fetch, not EventSource, so the key can go in a header.
+// Reconnects by itself; `onGone(status)` means the key or the room is no longer valid.
+export function openStream(path, key, { onEvent, onStatus, onGone }) {
+  let stopped = false, abort = null, wake = null, tries = 0;
+  async function run() {
+    while (!stopped) {
+      abort = new AbortController();
+      let quiet;
+      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => abort.abort(), 35000); };
+      try {
+        alive();
+        const res = await fetch(`api/${path}`, { headers: { 'X-Key': key }, cache: 'no-store', signal: abort.signal });
+        if (res.status === 401 || res.status === 404) { clearTimeout(quiet); if (!stopped) onGone(res.status); return; }
+        if (!res.ok) throw new Error('bad response');
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done || stopped) break;
+          alive(); tries = 0; onStatus(true);
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop();
+          for (const frame of frames) if (frame.startsWith('data: ') && !stopped) onEvent(JSON.parse(frame.slice(6)));
+        }
+      } catch { /* reconnect below */ }
+      clearTimeout(quiet);
+      if (stopped) return;
+      onStatus(false);
+      await new Promise(resolve => { wake = resolve; setTimeout(resolve, [500, 1000, 2000, 4000][Math.min(tries++, 3)]); });
+    }
+  }
+  const reconnect = () => { if (!document.hidden) { tries = 0; abort?.abort(); wake?.(); } };
+  const close = () => { stopped = true; document.removeEventListener('visibilitychange', reconnect); abort?.abort(); wake?.(); };
+  document.addEventListener('visibilitychange', reconnect);
+  run();
+  return { close, reconnect };
 }

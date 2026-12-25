@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import qrcode from 'qrcode-generator';
 import { startAlarm, stopAlarm } from './shared.js';
 
 export const HOLD_MS = 600;   // a card must be held this long before moving on
@@ -50,4 +51,18 @@ export function TimeUp({ detail, onDone }) {
     {detail && <p>{detail}</p>}
     <button type="button" ref={button} disabled={!ready} onClick={onDone}>Stop</button>
   </div>;
+}
+
+export function QrCode({ url }) {
+  const { size, path } = useMemo(() => {
+    const qr = qrcode(0, 'M');
+    qr.addData(url); qr.make();
+    const n = qr.getModuleCount();
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`;
+    return { size: n + 8, path: d };
+  }, [url]);
+  return <svg className="bi-qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code to join" shapeRendering="crispEdges">
+    <rect width={size} height={size} fill="#fff" /><path d={path} fill="#000" />
+  </svg>;
 }

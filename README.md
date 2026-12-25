@@ -1,6 +1,6 @@
 # Game Night
 
-A Dockerized collection of pass-and-play games for a group sharing one screen. The app opens on a game menu with **Word Party**, a word guessing game, and **Blend In**, a hidden-spy game.
+A Dockerized collection of pass-and-play games for a group sharing one screen. The app opens on a game menu with **Word Party**, a word guessing game, **Blend In**, a hidden-spy game, and **Doodle Night**, a draw-and-guess game.
 
 The project was formerly called Word Party. The folder, container, web address (`/word-party/`) and database file keep the `word-party` name, so saved data and links keep working.
 
@@ -38,6 +38,11 @@ Choose how to deal:
 - **Scan QR code:** players scan the code, type their name and see their card on their own phone. Phones must be on the same Wi-Fi. If the game is open on `localhost`, type the computer's Wi-Fi address first.
 
 Then ask each other questions. Tap **Vote** to accuse someone, or **I'm the spy** to guess the word. The spy wins by not being caught or by guessing right (2 points); otherwise everyone else gets 1 point. When time runs out, an alarm sounds and there is one last vote.
+
+## How to play Doodle Night
+2–12 players, each on their own phone or tablet on the same Wi-Fi. One player makes a room and the others scan the QR code.
+
+The host picks the words (Christmas, General or both), the number of rounds and the drawing time. Players take turns: pick one of three words and draw it while the others type guesses. Faster guesses score more, and the drawer scores for every player who gets it. After the last round the highest score wins.
 
 ## Words
 The word list (5,823 words across 16 categories: 2,461 easy, 1,702 medium, 1,660 hard, including a Movies & Actors category) is in `server/words.json`, grouped by category and difficulty. Each category also has a `sound` list naming the words that work for **Make sounds**. To add words, append them to the right `easy` / `medium` / `hard` array (and to `sound` if you can clue it with a noise) and rebuild. The server refuses to start if a word appears twice anywhere, or if a `sound` word isn't in its category, so mistakes are caught immediately.
