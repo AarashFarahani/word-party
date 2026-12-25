@@ -29,6 +29,22 @@ const loadStore = () => { try { return JSON.parse(localStorage.getItem(STORAGE_K
 const saveStore = patch => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadStore(), ...patch })); } catch { /* storage unavailable */ } };
 const loadSeen = () => { const s = loadStore().seen; return Array.isArray(s) ? s.filter(u => u && typeof u.id === 'string') : []; };
 
+// The unfinished game last played on this device, for the Resume / Start over question.
+// Groups are shared by every device, so only this device's own game counts.
+export async function findSaved() {
+  const id = loadStore().lastGameId;
+  if (!id) return null;
+  let groups = null;
+  try { groups = await api('groups'); } catch { /* still offer it: the server may be back in a moment */ }
+  const group = groups?.find(g => g.activeGame?.id === id);
+  if (groups && !group) { saveStore({ lastGameId: null }); return null; }
+  return {
+    detail: group ? `${group.name} · ${group.activeGame.turnsPlayed}/${group.activeGame.players} played` : 'Your last game',
+    resume: () => {},
+    clear: async () => saveStore({ lastGameId: null })   // the game stays under Saved groups
+  };
+}
+
 function AllTimeBoard({ board, groupName }) {
   if (!board || !board.games) return null;
   const top = board.players[0];
@@ -69,7 +85,8 @@ function ReviewCard({ name, log, onSet, onClose }) {
   </div>;
 }
 
-export default function WordParty({ onExit }) {
+export default function WordParty({ onExit, resume, guard }) {
+  const [loading, setLoading] = useState(() => !!resume && !!loadStore().lastGameId);
   const [players, setPlayers] = useState(['Player 1', 'Player 2']);
   const [categories, setCategories] = useState([]);
   const [category, setCategory] = useState('all');
@@ -136,8 +153,27 @@ export default function WordParty({ onExit }) {
   }
   useEffect(() => {
     window.addEventListener('pagehide', flushSave);
-    return () => window.removeEventListener('pagehide', flushSave);
+    return () => { window.removeEventListener('pagehide', flushSave); flushSave(); };   // also when going Home
   }, []);
+
+  // Home asks only when something would be lost.
+  if (guard) guard.current = () => {
+    if (phase === 'playing') return window.confirm('Stop this turn? You will play it again.');
+    if (phase !== 'setup' && !gameId && saveError) return window.confirm('This game is not saved. Leave?');
+    return true;
+  };
+
+  // After a refresh or Resume, go back into the game.
+  async function loadLast() {
+    setMessage('');
+    try {
+      const id = loadStore().lastGameId;
+      const group = (await api('groups')).find(g => g.activeGame?.id === id);
+      if (group) await resumeGame(group);
+      setLoading(false);
+    } catch (e) { setMessage(e.message); }
+  }
+  useEffect(() => { if (loading) loadLast(); }, []);
 
   const activePlayer = activeIndex === null ? '' : players[activeIndex];
   const categoryLabel = category === 'all' ? 'All categories' : category;
@@ -254,9 +290,9 @@ export default function WordParty({ onExit }) {
 
   // Creates the server record for a new game of the current group (falls back to an unsaved game if the server is unreachable).
   async function createGame(gid, list) {
-    setGameId(null); setBoard(null);
+    setGameId(null); setBoard(null); saveStore({ lastGameId: null });
     if (!gid) { setSaveError('Can’t save the scores. You can still play.'); return; }
-    try { const game = await api(`groups/${gid}/games`, { method: 'POST', body: { players: list, turnMinutes } }); setGameId(game.id); setSaveError(''); }
+    try { const game = await api(`groups/${gid}/games`, { method: 'POST', body: { players: list, turnMinutes } }); setGameId(game.id); setSaveError(''); saveStore({ lastGameId: game.id }); }
     catch { setSaveError('Can’t save the scores. You can still play.'); }
   }
 
@@ -292,7 +328,7 @@ export default function WordParty({ onExit }) {
       setGroupId(g.id); setGroupName(g.name); setPlayers(game.players);
       if (TURN_OPTIONS.includes(game.turnMinutes)) { setTurnMinutes(game.turnMinutes); setSeconds(game.turnMinutes * 60); }
       setLogs(game.logs || {}); setPlayed(game.played || []);
-      gameWords.current = new Set(Object.values(game.logs || {}).flat().map(e => e.id)); setGameId(game.id); setSaveError('');
+      gameWords.current = new Set(Object.values(game.logs || {}).flat().map(e => e.id)); setGameId(game.id); setSaveError(''); saveStore({ lastGameId: game.id });
       const remaining = game.players.map((_, i) => i).filter(i => !(game.played || []).includes(i));
       setActiveIndex(remaining.length === 1 ? remaining[0] : null);
       setPhase(remaining.length ? 'ready' : 'results');
@@ -354,7 +390,7 @@ export default function WordParty({ onExit }) {
   }
 
   function playAgain() { flushSave(); resetRound(); setPhase('ready'); createGame(groupId, players); }
-  function newGame() { flushSave(); resetRound(); setGameId(null); setBoard(null); setPhase('setup'); }
+  function newGame() { flushSave(); saveStore({ lastGameId: null }); resetRound(); setGameId(null); setBoard(null); setPhase('setup'); }
   function quitGame() {
     if (!window.confirm('Stop this game? You will lose the scores.')) return;
     pendingSave.current = null;
@@ -376,7 +412,12 @@ export default function WordParty({ onExit }) {
   }
 
   return <>
-    {phase === 'setup' && <section className="panel setup">
+    {loading && <section className="panel ready bi-center">
+      <h1 className="ready-title">{message ? 'No connection' : 'Loading…'}</h1>
+      {message && <><p className="error" role="alert">{message}</p><button type="button" className="primary start" onClick={loadLast}>Try again <span>↻</span></button></>}
+    </section>}
+
+    {!loading && phase === 'setup' && <section className="panel setup">
       <button type="button" className="back-link" onClick={onExit}>← All games</button>
       <h1>Word <span>Party</span></h1>
       {groups.length > 0 && <>
@@ -499,7 +540,7 @@ export default function WordParty({ onExit }) {
         <button className="primary" onClick={playAgain}>Play again <span>↻</span></button>
         <button className="secondary" onClick={copyResults}>{copied ? '✓ Copied to clipboard' : 'Copy results'}</button>
         <button className="text-button centered" onClick={newGame}>Change players</button>
-        <button className="text-button centered" onClick={() => { flushSave(); onExit(); }}>← All games</button>
+        <button className="text-button centered" onClick={onExit}>← All games</button>
       </div>
     </section>}
     {timeUp && <TimeUp detail={`${timeUp.name}: ${timeUp.points} pts`} onDone={() => setTimeUp(null)} />}

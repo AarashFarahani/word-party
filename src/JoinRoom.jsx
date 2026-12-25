@@ -6,6 +6,25 @@ const KEY = 'blend-in:join';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 const save = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch { /* storage unavailable */ } };
 
+// This phone's seat in a room, for the Resume / Start over question.
+export async function findSeat() {
+  const s = load();
+  if (!s.code || !s.key) return null;
+  const forget = () => save(s.name ? { name: s.name } : null);
+  const look = () => api(`rooms/${s.code}`, { key: s.key });
+  try { await look(); }
+  catch (e) { if (e.status === 404 || e.status === 401) { forget(); return { closed: true }; } }
+  return {
+    detail: `Room ${s.code}`,
+    ask: 'Leave this room?',
+    resume: () => ({ join: s.code }),
+    clear: async () => {
+      try { const view = await look(); await api(`rooms/${s.code}/players/${view.id}`, { method: 'DELETE', key: s.key }); } catch { /* the room is gone or unreachable */ }
+      forget();
+    }
+  };
+}
+
 // What a phone shows after scanning the QR code: enter a name, then see your own card.
 export default function JoinRoom({ code, onLeave }) {
   const [creds, setCreds] = useState(() => { const s = load(); return s.code === code ? s : null; });

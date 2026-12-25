@@ -252,6 +252,9 @@ router.post('/:code/players', (req, res) => {
   res.status(201).json({ id: me.id, key: me.key, name });
 });
 
+// Lets a saved seat be checked without opening the live feed (which would take over from another tab).
+router.get('/:code', auth, (_req, res) => res.status(204).end());
+
 router.get('/:code/stream', auth, (req, res) => {
   const { room, player } = req;
   if (player.stream) { send(player, { t: 'bye', reason: 'replaced' }); player.stream.end(); }

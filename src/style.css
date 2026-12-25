@@ -322,3 +322,4 @@ button{font-family:inherit}
 .wifi-actions .secondary,.wifi-form .secondary{justify-content:center}
 .wifi-form .secondary{width:100%;margin-top:10px}
 .wifi-form .primary{justify-content:center}
+.home-button{margin-left:auto;min-height:44px;padding:0 16px;border:1px solid #46566d;border-radius:30px;background:none;color:#f4f2ed;font:700 15px 'DM Sans',system-ui,sans-serif;cursor:pointer;touch-action:manipulation}

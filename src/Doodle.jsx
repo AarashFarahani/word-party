@@ -11,14 +11,28 @@ const write = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : lo
 const setUrl = code => window.history.replaceState(null, '', code ? `${window.location.pathname}?doodle=${code}` : window.location.pathname);
 const THEMES = [['christmas', '🎄 Christmas'], ['general', 'General'], ['mixed', 'Both']];
 
+// The saved seat, for the Resume / Start over question.
+export async function findSaved() {
+  const s = read();
+  if (!s.code || !s.key) return null;
+  const forget = () => write(s.name ? { name: s.name } : null);
+  try { await api(`doodle/${s.code}`, { key: s.key }); }
+  catch (e) { if (e.status === 404 || e.status === 401) { forget(); return { closed: true }; } }
+  return {
+    detail: `Room ${s.code}`,
+    ask: 'Leave this room? You will lose your points.',
+    resume: () => ({ doodle: s.code }),
+    clear: async () => { await api(`doodle/${s.code}/players/${s.id}`, { method: 'DELETE', key: s.key }).catch(() => {}); forget(); }
+  };
+}
+
 // Name form first (make a room, or join the one in the link), then the room itself.
-export default function Doodle({ initialCode, onExit }) {
+export default function Doodle({ initialCode, note, onExit }) {
   const [code, setCode] = useState(initialCode || null);
   const [me, setMe] = useState(() => { const s = read(); return s.code && s.code === initialCode ? s : null; });
   const [name, setName] = useState(() => read().name || '');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(note || '');
   const [busy, setBusy] = useState(false);
-  const saved = read();
 
   function enter(seat) { write(seat); setMe(seat); setCode(seat.code); setUrl(seat.code); setMessage(''); }
   function out(text) {
@@ -52,11 +66,10 @@ export default function Doodle({ initialCode, onExit }) {
     <div className="eyebrow">{code ? `DOODLE NIGHT · ROOM ${code}` : 'DRAW AND GUESS'}</div>
     <h1 className="ready-title">{code ? 'Your name?' : 'Doodle Night'}</h1>
     {!code && <p className="intro dd-intro">One player draws. Everyone else guesses. Each player uses their own phone or tablet.</p>}
-    {!code && saved.code && <button type="button" className="primary start" onClick={() => enter(saved)}>Go back to room {saved.code} <span>→</span></button>}
     <form onSubmit={submit}>
       <div className="player-input group-name"><input aria-label="Your name" placeholder="Your name" value={name} maxLength="24" onChange={e => setName(e.target.value)} /></div>
       {message && <p className="error" role="alert">{message}</p>}
-      <button type="submit" className={!code && saved.code ? 'secondary bi-hold' : 'primary start'} disabled={!name.trim() || busy}>{code ? 'Join' : 'Make room'} <span>→</span></button>
+      <button type="submit" className="primary start" disabled={!name.trim() || busy}>{code ? 'Join' : 'Make room'} <span>→</span></button>
     </form>
   </section>;
 }

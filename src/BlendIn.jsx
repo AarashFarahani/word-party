@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import WORDS from '../server/blend-words.json';
 import { api, formatTime, joinUrl, nextName, unlockAudio, usePoll, useWakeLock } from './shared.js';
 import { HoldCard, QrCode, TimeUp } from './ui.jsx';
+import { findSeat } from './JoinRoom.jsx';
 
 const ROUND_MS = 7 * 60 * 1000;
 const MIN_PLAYERS = 3;
@@ -37,6 +38,34 @@ function loadRound() {
   return saved;
 }
 
+// What there is to resume: this phone's seat, then a hosted room, then a pass-the-device round.
+export async function findSaved() {
+  const seat = await findSeat();
+  if (seat && !seat.closed) return seat;
+  let closed = !!seat?.closed;
+  const host = read(HOST_KEY);
+  if (host.code) {
+    let gone = false;
+    try { await api(`rooms/${host.code}`, { key: host.hostKey }); }
+    catch (e) { gone = e.status === 404 || e.status === 401; }
+    if (gone) { write(HOST_KEY, null); closed = true; }
+    else return {
+      detail: `Room ${host.code}`,
+      ask: 'Close this room? Everyone must scan again.',
+      resume: () => saveStore({ mode: 'qr' }),
+      clear: async () => { await api(`rooms/${host.code}`, { method: 'DELETE', key: host.hostKey }).catch(() => {}); write(HOST_KEY, null); }
+    };
+  }
+  const saved = loadRound();
+  if (saved && saved.phase !== 'result') return {
+    detail: saved.round.players.join(', '),
+    ask: 'Start over? This round will be lost.',
+    resume: () => saveStore({ mode: 'pass' }),
+    clear: async () => write(ROUND_KEY, null)
+  };
+  return closed ? { closed: true } : null;
+}
+
 // Pass mode: "Pass to Sam" first, then the card, so the previous player never sees the next one's secret.
 function PassCard({ name, text, doneLabel, onDone }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -61,7 +90,7 @@ function PlayerGrid({ players, selected, onPick, disabled = () => false }) {
   </div>)}</div>;
 }
 
-export default function BlendIn({ onExit, resume: reopened }) {   // reopened: the page was refreshed during this game
+export default function BlendIn({ onExit, resume: reopened, note, guard }) {   // reopened: 'refresh' | 'tapped' | null
   const [mode, setMode] = useState(() => loadStore().mode === 'qr' ? 'qr' : 'pass');
   const [players, setPlayers] = useState(() => {
     const saved = loadStore().players;
@@ -82,7 +111,7 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
   const [result, setResult] = useState(null);        // { winner, spy, word }
   const [seconds, setSeconds] = useState(ROUND_MS / 1000);
   const [timeUp, setTimeUp] = useState(false);       // the alarm overlay
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(note || '');
   const [busy, setBusy] = useState(false);
   const [room, setRoom] = useState(null);            // { code, hostKey, playerKey? }
   const [members, setMembers] = useState([]);        // people in the QR room
@@ -90,8 +119,8 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
   const [address, setAddress] = useState(() => loadStore().address || '');
   const [hostName, setHostName] = useState('');
   const [offline, setOffline] = useState(false);
-  // Loading the hosted room again after a refresh.
-  const [restoring, setRestoring] = useState(() => { const s = read(HOST_KEY); return !!reopened && loadStore().mode === 'qr' && !!s.code && !s.left; });
+  // Loading the hosted room again after a refresh or Resume.
+  const [restoring, setRestoring] = useState(() => { const s = read(HOST_KEY); return !!reopened && loadStore().mode === 'qr' && !!s.code; });
   const [muted, setMuted] = useState(false);         // a restored clock: browsers need a tap before any sound
   const deadlineRef = useRef(0);
   const remainingRef = useRef(ROUND_MS);
@@ -129,7 +158,7 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
 
   // After a refresh, go straight back to where the game was.
   useLayoutEffect(() => {
-    if (restoring) resumeRoom().then(() => setRestoring(false));
+    if (restoring) loadRoom();
     else if (reopened && !qr) { const saved = loadRound(); if (saved) restoreRound(saved); }
   }, []);
 
@@ -198,6 +227,7 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
     const old = read(HOST_KEY);   // close the previous room so its phones don't wait forever
     if (old.code) await api(`rooms/${old.code}`, { method: 'DELETE', key: old.hostKey }).catch(() => {});
     const created = await api('rooms', { method: 'POST' });
+    write(HOST_KEY, created);   // at once, so leaving now can't lose the room
     resetRoundState(); setRoom(created); setMembers([]); setPhase('lobby');
   });
 
@@ -230,15 +260,23 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
       scoredRef.current = true;
       setResult({ winner: saved.result.winner, spy: r.spy, word: r.word });
     }
-    if (was === 'round') setMuted(true);
+    if (was === 'round' && reopened === 'refresh') setMuted(true);
     setPhase(was);
   }
 
-  const resumeRoom = () => attempt(async () => {
+  // Stays on the loading screen while the server can't be reached; a closed room goes to setup.
+  async function loadRoom() {
+    let loaded = false;
+    await resumeRoom(() => { loaded = true; });
+    setRestoring(!loaded && !!read(HOST_KEY).code);
+  }
+
+  const resumeRoom = done => attempt(async () => {
     const saved = read(HOST_KEY);
     let view;
     try { view = await api(`rooms/${saved.code}`, { key: saved.hostKey }); }
     catch (e) { if (e.status === 404 || e.status === 401) write(HOST_KEY, null); throw e; }
+    done();
     resetRoundState();
     setRoom({ code: saved.code, hostKey: saved.hostKey, playerKey: saved.playerKey, playerId: saved.playerId });
     setMembers(view.players);
@@ -260,7 +298,7 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
     let next = ['ready', 'round', 'accuse', 'claim', 'caught', 'guess', 'timeup'].includes(saved.phase) ? saved.phase : 'ready';
     if ((next === 'caught' || next === 'guess') && r.spy === undefined) next = 'ready';
     if (next === 'ready' && !timeLeft(saved)) next = 'timeup';
-    if (next === 'round') setMuted(true);
+    if (next === 'round' && reopened === 'refresh') setMuted(true);
     setPhase(next);
   });
 
@@ -372,10 +410,19 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
     setMessage(''); setRound(null); setPhase(qr ? 'lobby' : 'setup');
   }
   function leaveResult() {
-    if (qr) write(HOST_KEY, { ...read(HOST_KEY), left: true });
-    else write(ROUND_KEY, null);
     onExit();
   }
+
+  // Leaving by Home loses nothing: a running clock is paused, and a finished pass round is forgotten.
+  if (guard) guard.current = () => {
+    if (!qr && phase === 'result') write(ROUND_KEY, null);
+    if (phase === 'round') {
+      const key = qr ? HOST_KEY : ROUND_KEY;
+      const { deadline, ...saved } = read(key);
+      write(key, { ...saved, remaining: Math.max(0, deadlineRef.current - Date.now()) });
+    }
+    return true;
+  };
 
   function resetScores() {
     if (!window.confirm('Reset all scores?')) return;
@@ -391,12 +438,12 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
 
   function screen() {
     if (restoring) return <section className="panel ready bi-center">
-      <h1 className="ready-title">Loading…</h1>
+      <h1 className="ready-title">{message ? 'No connection' : 'Loading…'}</h1>
+      {error}{message && <button type="button" className="primary start" disabled={busy} onClick={loadRoom}>Try again <span>↻</span></button>}
       <button type="button" className="text-button centered" onClick={onExit}>← All games</button>
     </section>;
 
     if (phase === 'setup') {
-      const saved = !qr && loadRound();
       const scored = players.map(p => p.trim()).filter(p => scores[scoreKey(p)] !== undefined);
       return <section className="panel setup">
         <button type="button" className="back-link" onClick={onExit}>← All games</button>
@@ -406,16 +453,12 @@ export default function BlendIn({ onExit, resume: reopened }) {   // reopened: t
         </div>
         {qr ? <>
           {error}
-          {read(HOST_KEY).code ? <div className="result-actions">
-            <button type="button" className="primary" disabled={busy} onClick={resumeRoom}>Go back to room {read(HOST_KEY).code} <span>→</span></button>
-            <button type="button" className="secondary" disabled={busy} onClick={openRoom}>New QR code</button>
-          </div> : <button type="button" className="primary start" disabled={busy} onClick={openRoom}>Make QR code <span>→</span></button>}
+          <button type="button" className="primary start" disabled={busy} onClick={openRoom}>Make QR code <span>→</span></button>
         </> : <>
           <div className="player-list">{players.map((p, i) => <div className="player-input" key={i}><span className="player-number">{i + 1}</span><input aria-label={`Player ${i + 1} name`} value={p} maxLength="24" onFocus={e => e.target.select()} onChange={e => setPlayers(list => list.map((n, k) => k === i ? e.target.value : n))} placeholder={`Player ${i + 1}`}/>{players.length > MIN_PLAYERS && <button type="button" className="remove" onClick={() => setPlayers(list => list.filter((_, k) => k !== i))} aria-label={`Remove ${p}`}>×</button>}</div>)}</div>
           <button type="button" className="add-player" onClick={() => setPlayers(list => [...list, nextName(list)])} disabled={players.length >= MAX_PLAYERS}>＋ Add player</button>
           {error}
-          {saved && <button type="button" className="primary start" onClick={() => restoreRound(saved)}>Go back to round <span>→</span></button>}
-          <button type="button" className={saved ? 'secondary bi-hold' : 'primary start'} onClick={startPass}>{saved ? 'New round' : 'Start'} <span>→</span></button>
+          <button type="button" className="primary start" onClick={startPass}>Start <span>→</span></button>
           {scored.length > 0 && <p className="fine-print">{scored.map(p => `${p} ${scores[scoreKey(p)]}`).join(' · ')} · <button type="button" className="text-button" onClick={resetScores}>Reset scores</button></p>}
         </>}
       </section>;
